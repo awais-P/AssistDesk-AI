@@ -4,6 +4,7 @@ import { loadContactDetail } from "@/src/lib/contact-list";
 import { prisma } from "@/src/lib/prisma";
 import { requireRole } from "@/src/lib/rbac";
 import { recordSessionEvent } from "@/src/lib/session-lifecycle";
+import { enqueueWebhookEvent } from "@/src/lib/webhooks";
 
 type ContactRouteContext = {
   params: Promise<{
@@ -55,6 +56,13 @@ export async function PATCH(request: Request, context: ContactRouteContext) {
   }
 
   if (body.memory !== undefined) {
+    // SEC-32: only managers and higher may edit or clear a customer's long-term AI memory.
+    const forbidden = requireRole(session.user, "MANAGER");
+
+    if (forbidden) {
+      return forbidden;
+    }
+
     if (body.memory !== null && typeof body.memory !== "string") {
       return NextResponse.json({ error: "Memory must be text." }, { status: 400 });
     }
@@ -126,7 +134,12 @@ export async function DELETE(request: Request, context: ContactRouteContext) {
     return NextResponse.json({ error: "Customer not found." }, { status: 404 });
   }
 
-  await prisma.$transaction(async (tx) => {
+  const deletedLeads = await prisma.$transaction(async (tx) => {
+    const leads = await tx.lead.findMany({
+      where: { contactId: contact.id },
+      select: { id: true, email: true, phone: true },
+    });
+
     if (eraseConversations) {
       await tx.chatSession.deleteMany({ where: { contactId: contact.id } });
     } else {
@@ -141,7 +154,26 @@ export async function DELETE(request: Request, context: ContactRouteContext) {
     await tx.lead.deleteMany({ where: { contactId: contact.id } });
     await tx.sessionEvent.deleteMany({ where: { contactId: contact.id } });
     await tx.contact.delete({ where: { id: contact.id } });
+
+    return leads;
   });
+
+  if (deletedLeads.length > 0) {
+    const deletedAt = new Date().toISOString();
+    await Promise.all(
+      deletedLeads.map((lead) =>
+        enqueueWebhookEvent({
+          workspaceId: session.user.workspaceId,
+          event: "lead.deleted",
+          data: {
+            lead: { id: lead.id, email: lead.email, phone: lead.phone },
+            deletedBy: session.user.email,
+            deletedAt,
+          },
+        }),
+      ),
+    );
+  }
 
   await recordSessionEvent({
     workspaceId: session.user.workspaceId,

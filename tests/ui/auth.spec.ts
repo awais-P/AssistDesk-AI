@@ -46,7 +46,7 @@ test.describe("Authentication (FR-1)", () => {
     await expect(page).toHaveURL(/\/signup$/);
   });
 
-  test("UI-AUTH-04 a new account is created and taken to setup - FR-1.1–1.3", async ({ page }) => {
+  test("UI-AUTH-04 a new account is created and directed to email verification - FR-1.1–1.3, SEC-21", async ({ page }) => {
     const email = `ui-signup-${Date.now()}@example.com`;
     await page.setExtraHTTPHeaders({ "x-forwarded-for": testClientIp() });
     await page.goto("/signup");
@@ -57,8 +57,8 @@ test.describe("Authentication (FR-1)", () => {
     await page.getByLabel("Confirm Password").fill("UiTest-Pass-2026");
     await page.getByRole("button", { name: "Create Account" }).click();
 
-    await expect(page).toHaveURL(/\/setup$/);
-    await expect(page.getByRole("heading", { name: "Welcome to AssistDesk AI" })).toBeVisible();
+    await expect(page).toHaveURL(/\/verify-email\?pending=true/);
+    await expect(page.getByRole("heading", { name: "Check Your Inbox" })).toBeVisible();
   });
 
   test("UI-AUTH-07 a sixth sign-up from one network within an hour is refused - BR-1", async ({ page }) => {

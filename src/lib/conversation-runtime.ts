@@ -144,7 +144,10 @@ export async function generateSessionReply({
   // The rolling summary only covers messages older than the history window.
   const conversationSummary =
     session?.summary && session.messageCount > HISTORY_WINDOW ? session.summary : null;
-  const question = `${latest.content}${describeAttachments(latest.attachments)}`;
+  const attachmentNote = describeAttachments(latest.attachments);
+  const question = latest.content.trim()
+    ? `${latest.content}${attachmentNote}`
+    : attachmentNote.trim();
   const memory = { customerContext: customerContext.text, conversationSummary };
   const runtimeAgent = toRuntimeAgent(agent, extraSystemPrompt);
 

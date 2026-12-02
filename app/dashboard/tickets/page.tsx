@@ -13,6 +13,7 @@ import {
 } from "@/src/components/dashboard/tickets-client";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
+import { hasRole } from "@/src/lib/rbac";
 import TicketsLoading from "./loading";
 
 type TicketsPageProps = {
@@ -65,7 +66,7 @@ async function AsyncTicketsContent({
 }: {
   workspaceId: string;
   params: Record<string, string | string[] | undefined>;
-  currentUser: { id: string; fullName: string };
+  currentUser: { id: string; fullName: string; canDeleteTickets: boolean };
 }) {
   const requestedPageSize = Number(firstParam(params.pageSize));
   const pageSize = pageSizes.has(requestedPageSize) ? requestedPageSize : 20;
@@ -211,6 +212,7 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
         currentUser={{
           id: session.user.id,
           fullName: session.user.fullName,
+          canDeleteTickets: hasRole(session.user.role, "MANAGER"),
         }}
       />
     </Suspense>

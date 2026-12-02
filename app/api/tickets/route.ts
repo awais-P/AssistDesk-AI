@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession, isValidEmail } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
+import { readJsonObject } from "@/src/lib/request-body";
 import { TicketNumberConflictError, createTicketWithMessage } from "@/src/lib/ticket-create";
 import { processIncomingTicket } from "@/src/lib/ticket-workflow";
 import {
@@ -35,13 +36,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  let body: CreateTicketPayload;
+  const parsed = await readJsonObject(request);
 
-  try {
-    body = (await request.json()) as CreateTicketPayload;
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  if (!parsed.ok) {
+    return parsed.response;
   }
+
+  const body = parsed.body as CreateTicketPayload;
 
   const subject = optionalText(body.subject);
   const previewText = optionalText(body.previewText);

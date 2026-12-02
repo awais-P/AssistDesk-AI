@@ -304,7 +304,7 @@ model Chatbot {
   allowedDomains        String[]
   primaryColor          String           @default("#111111")
   isActive              Boolean          @default(true)
-  maxAiMessages         Int              @default(20)
+  maxAiMessages         Int?             @default(20)
   aiRepliesEnabled      Boolean          @default(true)
   replyMode             ChatbotReplyMode @default(ALWAYS)
   fallbackDelaySeconds  Int              @default(60)
@@ -527,6 +527,7 @@ model WorkspaceSetting {
   escalationRoutingUserIds     String[]  @default([])
   escalationRoutingOnlineOnly  Boolean   @default(true)
   escalationLastRoutedUserId   String?
+  promptsSeeded                Boolean   @default(false)
   createdAt                    DateTime  @default(now())
   updatedAt                    DateTime  @updatedAt
   workspace                    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -655,6 +656,7 @@ model Integration {
   @@index([inboxId])
   @@index([agentId])
   @@index([type])
+  @@index([webhookSecret])
 }
 
 enum NotificationSeverity {

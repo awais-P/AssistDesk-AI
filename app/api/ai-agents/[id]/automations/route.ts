@@ -11,9 +11,9 @@ type AgentAutomationRouteContext = {
 };
 
 type AutomationPayload = {
-  id?: string;
-  isEnabled?: boolean;
-  summary?: string;
+  id?: unknown;
+  isEnabled?: unknown;
+  summary?: unknown;
 };
 
 export async function GET(
@@ -74,7 +74,34 @@ export async function POST(
   }
 
   const { id: agentId } = await context.params;
-  const body = (await request.json()) as AutomationPayload;
+  let rawBody: unknown;
+
+  try {
+    rawBody = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return NextResponse.json({ error: "Request body must be a JSON object." }, { status: 400 });
+  }
+
+  const body = rawBody as AutomationPayload;
+
+  if (typeof body.id !== "string" || !body.id.trim()) {
+    return NextResponse.json(
+      { error: "Automation id is required." },
+      { status: 400 },
+    );
+  }
+
+  if (body.isEnabled !== undefined && typeof body.isEnabled !== "boolean") {
+    return NextResponse.json({ error: "isEnabled must be a boolean." }, { status: 400 });
+  }
+
+  if (body.summary !== undefined && body.summary !== null && typeof body.summary !== "string") {
+    return NextResponse.json({ error: "summary must be text." }, { status: 400 });
+  }
 
   const agent = await prisma.aIAgent.findFirst({
     where: {
@@ -93,16 +120,9 @@ export async function POST(
     );
   }
 
-  if (!body.id) {
-    return NextResponse.json(
-      { error: "Automation id is required." },
-      { status: 400 },
-    );
-  }
-
   const automation = await prisma.agentAutomation.findFirst({
     where: {
-      id: body.id,
+      id: body.id.trim(),
       agentId,
       workspaceId: session.user.workspaceId,
     },

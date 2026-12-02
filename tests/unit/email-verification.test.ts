@@ -335,7 +335,7 @@ describe("UT-55 email verification on signup & login restrictions", () => {
       expect(unverifiedBody.success).toBe(true);
     });
 
-    it("UT-55.13 signup logs in user and redirects directly to /setup for AI agent onboarding", async () => {
+    it("UT-55.13 signup requires email verification before issuing a session (SEC-21)", async () => {
       const { POST: signupPost } = await import("@/app/api/auth/signup/route");
 
       vi.spyOn(prisma.user, "findFirst").mockResolvedValue(null as never);
@@ -348,17 +348,17 @@ describe("UT-55 email verification on signup & login restrictions", () => {
             create: vi.fn().mockResolvedValue({ id: "ws_signup" }),
           },
           user: {
-            create: vi.fn().mockResolvedValue({ id: "usr_new", email: "newuser@example.com" }),
+            create: vi.fn().mockResolvedValue({
+              id: "usr_new",
+              workspaceId: "ws_signup",
+              fullName: "New Customer",
+              email: "newcustomer@example.com",
+            }),
           },
         });
       }) as never);
 
-      vi.spyOn(prisma.session, "create").mockResolvedValue({
-        id: "sess_new",
-        token: "session_tok",
-        userId: "usr_new",
-        expiresAt: new Date(Date.now() + 86400000),
-      } as never);
+      const sessionSpy = vi.spyOn(prisma.session, "create");
 
       const request = new Request("http://localhost/api/auth/signup", {
         method: "POST",
@@ -375,8 +375,10 @@ describe("UT-55 email verification on signup & login restrictions", () => {
 
       const body = await response.json();
       expect(body.success).toBe(true);
-      expect(body.redirectTo).toBe("/setup");
-      expect(response.headers.get("set-cookie")).toContain("assistdesk_session=");
+      expect(body.requiresVerification).toBe(true);
+      expect(body.redirectTo).toBe("/verify-email?pending=true&email=newcustomer%40example.com");
+      expect(sessionSpy).not.toHaveBeenCalled();
+      expect(response.headers.get("set-cookie")).toBeNull();
     });
   });
 });

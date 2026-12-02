@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
 import { requireRole } from "@/src/lib/rbac";
+import { readJsonObject } from "@/src/lib/request-body";
 import {
   TicketPriority,
   TicketStatus,
@@ -39,13 +40,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  let body: BulkPayload;
+  const parsed = await readJsonObject(request);
 
-  try {
-    body = (await request.json()) as BulkPayload;
-  } catch {
-    return badRequest("Invalid request body.");
+  if (!parsed.ok) {
+    return parsed.response;
   }
+
+  const body = parsed.body as BulkPayload;
 
   if (
     !Array.isArray(body.ids) ||

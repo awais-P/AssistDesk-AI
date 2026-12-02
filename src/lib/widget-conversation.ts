@@ -6,7 +6,7 @@ import type { ReplyStream } from "./llm-stream";
 import { createNotification } from "./notifications";
 import { prisma } from "./prisma";
 import { appendSessionMessage, recordSessionEvent } from "./session-lifecycle";
-import { isTrustedUploadUrl } from "./uploads";
+import { isTrustedUploadUrl, signUploadUrl } from "./uploads";
 
 export type WidgetAttachment = {
   url: string;
@@ -60,11 +60,20 @@ export function serializeWidgetMessage(message: {
   createdAt: Date;
   feedback?: { rating: number } | null;
 }) {
+  const attachments = Array.isArray(message.attachments)
+    ? message.attachments.map((item) => {
+        if (item && typeof item === "object" && "url" in item && typeof item.url === "string") {
+          return { ...item, url: signUploadUrl(item.url) };
+        }
+        return item;
+      })
+    : [];
+
   return {
     id: message.id,
     sender: message.sender,
     content: message.content,
-    attachments: Array.isArray(message.attachments) ? message.attachments : [],
+    attachments,
     authorName: message.authorName,
     createdAt: message.createdAt.toISOString(),
     // Module 6 FE-3: the visitor's own 👍/👎 on this AI reply.
@@ -188,7 +197,7 @@ export async function respondToVisitor(
 
   const notice = decision.action === "SYSTEM" ? decision.content : decision.notice;
 
-  if (decision.action === "SYSTEM" && session.aiMessageCount >= chatbot.maxAiMessages) {
+  if (decision.action === "SYSTEM" && chatbot.maxAiMessages !== null && session.aiMessageCount >= chatbot.maxAiMessages) {
     await recordSessionEvent({
       workspaceId: chatbot.workspaceId,
       sessionId,

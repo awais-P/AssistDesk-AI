@@ -239,7 +239,13 @@ export async function PATCH(
 
       replacementFile = uploadedFile instanceof File ? uploadedFile : null;
     } else {
-      const body = (await request.json()) as Record<string, unknown>;
+      const rawBody = (await request.json().catch(() => null)) as unknown;
+
+      if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+        return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+      }
+
+      const body = rawBody as Record<string, unknown>;
 
       if (typeof body.title === "string") data.title = body.title.trim();
       if (typeof body.sourceUrl === "string") data.sourceUrl = body.sourceUrl.trim() || null;

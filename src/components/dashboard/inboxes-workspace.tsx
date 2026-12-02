@@ -123,7 +123,9 @@ export function InboxesWorkspace({ initialInboxes }: InboxesWorkspaceProps) {
         <div>
           {filteredInboxes.length === 0 ? (
             <div className="px-4 py-8 text-sm text-slate-400">
-              No inboxes match the current search.
+              {inboxes.length === 0
+                ? "No inboxes yet. Create one on the left to get started."
+                : "No inboxes match the current search."}
             </div>
           ) : (
             filteredInboxes.map((inbox) => (

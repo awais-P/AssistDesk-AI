@@ -41,6 +41,7 @@ import {
   widgetPositionOptions,
 } from "@/src/lib/chatbot-config";
 import type { LeadFormConfig } from "@/src/lib/lead-form";
+import { useUnsavedChanges } from "@/src/lib/use-unsaved-changes";
 
 type AgentOption = {
   id: string;
@@ -60,7 +61,7 @@ type ChatbotConfigurationWorkspaceProps = {
     primaryColor: string;
     welcomeMessage: string | null;
     isActive: boolean;
-    maxAiMessages: number;
+    maxAiMessages: number | null;
     aiRepliesEnabled: boolean;
     replyMode: string;
     fallbackDelaySeconds: number;
@@ -193,7 +194,9 @@ export function ChatbotConfigurationWorkspace({
     chatbot.conversationStarters,
   );
   const [isActive, setIsActive] = useState(chatbot.isActive);
-  const [maxAiMessages, setMaxAiMessages] = useState(String(chatbot.maxAiMessages));
+  const [maxAiMessages, setMaxAiMessages] = useState(
+    chatbot.maxAiMessages === null ? "" : String(chatbot.maxAiMessages),
+  );
   const [aiRepliesEnabled, setAiRepliesEnabled] = useState(chatbot.aiRepliesEnabled);
   const [replyMode, setReplyMode] = useState(chatbot.replyMode);
   const [fallbackDelaySeconds, setFallbackDelaySeconds] = useState(
@@ -242,13 +245,40 @@ export function ChatbotConfigurationWorkspace({
     });
   }, [baseUrl, chatbot.widgetId, widgetPosition]);
 
+  const isDirty =
+    name !== chatbot.name ||
+    agentId !== chatbot.agentId ||
+    welcomeMessage !== (chatbot.welcomeMessage || defaultChatbotWelcomeMessage) ||
+    primaryColor !== chatbot.primaryColor ||
+    avatarUrl !== chatbot.avatarUrl ||
+    isActive !== chatbot.isActive ||
+    aiRepliesEnabled !== chatbot.aiRepliesEnabled ||
+    replyMode !== chatbot.replyMode ||
+    additionalPrompt !== (chatbot.additionalPrompt || "") ||
+    widgetPosition !== chatbot.widgetPosition ||
+    requireName !== chatbot.requireName ||
+    requireEmail !== chatbot.requireEmail ||
+    requirePhone !== chatbot.requirePhone ||
+    voiceEnabled !== chatbot.voiceEnabled ||
+    emailNotifications !== chatbot.emailNotifications ||
+    JSON.stringify(allowedDomains) !== JSON.stringify(chatbot.allowedDomains);
+
+  useUnsavedChanges(isDirty && !isSaving);
+
+  const domainLiveError = domainInput.trim()
+    ? parseChatbotDomainInput(domainInput, allowedDomains).error ?? ""
+    : "";
+  const displayedDomainError = domainError || domainLiveError;
+
   const isPrimaryColorValid = isValidHexColor(primaryColor);
-  const maxAiMessagesValue = Number(maxAiMessages);
+  const maxAiMessagesTrimmed = maxAiMessages.trim();
+  const maxAiMessagesValue = maxAiMessagesTrimmed ? Number(maxAiMessagesTrimmed) : null;
   const maxAiMessagesError =
-    !Number.isInteger(maxAiMessagesValue) ||
-    maxAiMessagesValue < 1 ||
-    maxAiMessagesValue > maxAiMessagesLimit
-      ? `Enter a whole number between 1 and ${maxAiMessagesLimit}.`
+    maxAiMessagesValue !== null &&
+    (!Number.isInteger(maxAiMessagesValue) ||
+      maxAiMessagesValue < 1 ||
+      maxAiMessagesValue > maxAiMessagesLimit)
+      ? `Enter a whole number between 1 and ${maxAiMessagesLimit}, or leave empty for unlimited.`
       : "";
   const fallbackDelayValue = Number(fallbackDelaySeconds);
   const fallbackDelayError =
@@ -690,10 +720,10 @@ export function ChatbotConfigurationWorkspace({
                           }
                         }}
                         placeholder="example.com"
-                        aria-invalid={domainError ? true : undefined}
+                        aria-invalid={displayedDomainError ? true : undefined}
                         aria-describedby="chatbot-domain-help"
                         className={`h-11 min-w-[260px] flex-1 rounded-xl border bg-[#111111] px-4 text-sm text-white outline-none transition focus:border-white ${
-                          domainError ? "border-red-500/60" : "border-white/10"
+                          displayedDomainError ? "border-red-500/60" : "border-white/10"
                         }`}
                       />
                       <button
@@ -707,8 +737,8 @@ export function ChatbotConfigurationWorkspace({
                     </div>
 
                     <div id="chatbot-domain-help">
-                      {domainError ? (
-                        <p className="text-sm text-red-300">{domainError}</p>
+                      {displayedDomainError ? (
+                        <p className="text-sm text-red-300">{displayedDomainError}</p>
                       ) : null}
                       <p className="mt-1 text-sm text-slate-400">
                         {allowedDomainsHelpText}
@@ -893,7 +923,7 @@ export function ChatbotConfigurationWorkspace({
                     max={maxAiMessagesLimit}
                     value={maxAiMessages}
                     onChange={(event) => setMaxAiMessages(event.target.value)}
-                    placeholder="e.g. 100"
+                    placeholder="Unlimited"
                     aria-invalid={maxAiMessagesError ? true : undefined}
                     className={`h-12 w-full rounded-xl border bg-[#111111] px-4 text-sm text-white outline-none transition focus:border-white ${
                       maxAiMessagesError ? "border-red-500/60" : "border-white/10"
@@ -903,7 +933,7 @@ export function ChatbotConfigurationWorkspace({
                     <p className="mt-2 text-sm text-red-300">{maxAiMessagesError}</p>
                   ) : null}
                   <p className="mt-2 text-sm text-slate-400">
-                    Maximum AI replies per session (up to {maxAiMessagesLimit}).
+                    Maximum AI replies per session (1–{maxAiMessagesLimit}, or leave empty for unlimited).
                   </p>
                 </div>
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
+import { readJsonObject } from "@/src/lib/request-body";
 
 type CannedResponsePayload = {
   id?: unknown;
@@ -25,13 +26,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  let body: CannedResponsePayload;
+  const parsed = await readJsonObject(request);
 
-  try {
-    body = (await request.json()) as CannedResponsePayload;
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  if (!parsed.ok) {
+    return parsed.response;
   }
+
+  const body = parsed.body as CannedResponsePayload;
 
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const content = typeof body.body === "string" ? body.body.trim() : "";

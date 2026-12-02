@@ -1,3 +1,4 @@
+import { Prisma } from "@/app/generated/prisma/client";
 import { requireRole } from "@/src/lib/rbac";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
@@ -227,80 +228,103 @@ export async function POST(request: Request) {
 
   let inbox;
 
-  if (body.id) {
-    const existingInbox = await prisma.inbox.findFirst({
-      where: {
-        id: body.id,
-        workspaceId: session.user.workspaceId,
-      },
-      select: {
-        id: true,
-      },
-    });
+  try {
+    // BUG-14: create/update and assign the agent in a transaction and return 409 if a
+    // concurrent request claims the same emailPrefix first (P2002).
+    inbox = await prisma.$transaction(async (tx) => {
+      let saved;
 
-    if (!existingInbox) {
+      if (body.id) {
+        const existingInbox = await tx.inbox.findFirst({
+          where: {
+            id: body.id,
+            workspaceId: session.user.workspaceId,
+          },
+          select: {
+            id: true,
+          },
+        });
+
+        if (!existingInbox) {
+          return null;
+        }
+
+        saved = await tx.inbox.update({
+          where: {
+            id: body.id,
+          },
+          data,
+        });
+      } else {
+        saved = await tx.inbox.create({
+          data,
+        });
+      }
+
+      if (body.assignedAgentId) {
+        const assignedAgent = await tx.aIAgent.findFirst({
+          where: {
+            id: body.assignedAgentId,
+            workspaceId: session.user.workspaceId,
+          },
+          select: {
+            id: true,
+          },
+        });
+
+        if (assignedAgent) {
+          await tx.aIAgent.updateMany({
+            where: {
+              workspaceId: session.user.workspaceId,
+              inboxId: saved.id,
+              id: {
+                not: assignedAgent.id,
+              },
+            },
+            data: {
+              inboxId: null,
+            },
+          });
+
+          await tx.aIAgent.update({
+            where: {
+              id: assignedAgent.id,
+            },
+            data: {
+              inboxId: saved.id,
+            },
+          });
+        }
+      } else if (body.id) {
+        await tx.aIAgent.updateMany({
+          where: {
+            workspaceId: session.user.workspaceId,
+            inboxId: saved.id,
+          },
+          data: {
+            inboxId: null,
+          },
+        });
+      }
+
+      return saved;
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json(
-        { error: "Inbox not found in this workspace." },
-        { status: 404 },
+        { error: "This inbox email address is already in use." },
+        { status: 409 },
       );
     }
 
-    inbox = await prisma.inbox.update({
-      where: {
-        id: body.id,
-      },
-      data,
-    });
-  } else {
-    inbox = await prisma.inbox.create({
-      data,
-    });
+    throw error;
   }
 
-  if (body.assignedAgentId) {
-    const assignedAgent = await prisma.aIAgent.findFirst({
-      where: {
-        id: body.assignedAgentId,
-        workspaceId: session.user.workspaceId,
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    if (assignedAgent) {
-      await prisma.aIAgent.updateMany({
-        where: {
-          workspaceId: session.user.workspaceId,
-          inboxId: inbox.id,
-          id: {
-            not: assignedAgent.id,
-          },
-        },
-        data: {
-          inboxId: null,
-        },
-      });
-
-      await prisma.aIAgent.update({
-        where: {
-          id: assignedAgent.id,
-        },
-        data: {
-          inboxId: inbox.id,
-        },
-      });
-    }
-  } else if (body.id) {
-    await prisma.aIAgent.updateMany({
-      where: {
-        workspaceId: session.user.workspaceId,
-        inboxId: inbox.id,
-      },
-      data: {
-        inboxId: null,
-      },
-    });
+  if (!inbox) {
+    return NextResponse.json(
+      { error: "Inbox not found in this workspace." },
+      { status: 404 },
+    );
   }
 
   return NextResponse.json({ inbox });

@@ -3,7 +3,7 @@ import { after } from "next/server";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { createNotification } from "./notifications";
 import { prisma } from "./prisma";
-import { UnsafeUrlError, assertPublicUrl } from "./safe-fetch";
+import { UnsafeUrlError, assertPublicUrl, pinnedRequest } from "./safe-fetch";
 import { decryptSecret, encryptSecret, safeEqual } from "./secrets";
 
 /**
@@ -201,11 +201,7 @@ function runInBackground(job: () => Promise<void>) {
 async function postSigned(url: string, secret: string, event: string, deliveryId: string, body: string) {
   const timestamp = Math.floor(Date.now() / 1000);
 
-  if (!allowPrivateTargets()) {
-    await assertPublicUrl(url);
-  }
-
-  return fetch(url, {
+  return pinnedRequest(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -215,8 +211,9 @@ async function postSigned(url: string, secret: string, event: string, deliveryId
       "X-AssistDesk-Signature": signWebhookPayload(secret, timestamp, body),
     },
     body,
-    redirect: "manual",
-    signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
+    timeoutMs: DELIVERY_TIMEOUT_MS,
+    maxBytes: 16_384,
+    allowPrivate: allowPrivateTargets(),
   });
 }
 
@@ -263,7 +260,7 @@ export async function attemptDelivery(deliveryId: string) {
   try {
     const response = await postSigned(delivery.endpoint.url, secret, delivery.event, delivery.id, body);
     responseStatus = response.status;
-    responseBody = (await response.text().catch(() => "")).slice(0, 500) || null;
+    responseBody = response.body.toString("utf8").slice(0, 500) || null;
 
     if (response.status >= 300) {
       error =
@@ -381,7 +378,7 @@ export async function sendTestWebhook(endpointId: string, workspaceId: string) {
   try {
     const response = await postSigned(endpoint.url, decryptSecret(endpoint.secret) ?? "", "webhook.test", delivery.id, body);
     responseStatus = response.status;
-    responseBody = (await response.text().catch(() => "")).slice(0, 500) || null;
+    responseBody = response.body.toString("utf8").slice(0, 500) || null;
     error = response.status >= 300 ? `The receiver answered HTTP ${response.status}.` : null;
   } catch (caught) {
     error = describeError(caught);
@@ -406,6 +403,19 @@ export async function sendTestWebhook(endpointId: string, workspaceId: string) {
   });
 
   return result;
+}
+
+/** Remove completed or permanently failed deliveries older than the retention window (DATA-10). */
+export async function purgeOldDeliveries({ olderThanDays = 30 } = {}) {
+  const cutoff = new Date(Date.now() - Math.max(1, olderThanDays) * 24 * 60 * 60 * 1000);
+  const { count } = await prisma.webhookDelivery.deleteMany({
+    where: {
+      status: { in: ["SUCCESS", "FAILED"] },
+      createdAt: { lt: cutoff },
+    },
+  });
+
+  return count;
 }
 
 function sampleLeadPayload() {

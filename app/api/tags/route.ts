@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
+import { requireRole } from "@/src/lib/rbac";
 
 type TagPayload = {
   id?: unknown;
@@ -17,6 +18,12 @@ export async function POST(request: Request) {
 
   if (!session) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
+  const denied = requireRole(session.user, "MANAGER");
+
+  if (denied) {
+    return denied;
   }
 
   const body = (await request.json().catch(() => ({}))) as TagPayload;

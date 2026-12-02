@@ -28,7 +28,7 @@ type ChatbotItem = {
   primaryColor: string;
   welcomeMessage: string | null;
   isActive: boolean;
-  maxAiMessages: number;
+  maxAiMessages: number | null;
   aiRepliesEnabled: boolean;
   replyMode: string;
   fallbackDelaySeconds: number;

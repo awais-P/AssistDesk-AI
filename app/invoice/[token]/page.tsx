@@ -67,17 +67,17 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
 
           <dl className="mt-8 grid gap-4 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Billed to</dt>
+              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Billed to</dt>
               <dd className="mt-1">{data.customerName || data.customerEmail || "Customer"}</dd>
               {data.customerName && data.customerEmail ? <dd className="text-slate-600">{data.customerEmail}</dd> : null}
             </div>
             <div>
-              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Order</dt>
+              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Order</dt>
               <dd className="mt-1">#{data.orderNumber}</dd>
               <dd className="text-slate-600">Placed {formatDate(data.orderedOn)}</dd>
             </div>
             <div>
-              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Issued</dt>
+              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Issued</dt>
               <dd className="mt-1">{formatDate(data.issuedOn)}</dd>
               {data.paymentStatus ? <dd className="capitalize text-slate-600">Payment: {data.paymentStatus.replace(/_/g, " ")}</dd> : null}
             </div>
@@ -85,7 +85,7 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
 
           <table className="mt-8 w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-600">
                 <th scope="col" className="py-2 font-semibold">
                   Item
                 </th>
@@ -127,7 +127,7 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
             </div>
           </dl>
 
-          <p className="mt-10 text-xs text-slate-500">
+          <p className="mt-10 text-xs text-slate-600">
             Questions about this invoice? {store.supportEmail ? `Email ${store.supportEmail} or reply` : "Reply"} in the chat where you asked for it.
           </p>
         </article>

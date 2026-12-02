@@ -18,6 +18,7 @@ import {
 import { prefetchQuestionEmbedding } from "@/src/lib/knowledge-runtime";
 import { forwardReply, replyStreamResponse, wantsReplyStream } from "@/src/lib/reply-stream-response";
 import { appendSessionMessage, recordSessionEvent } from "@/src/lib/session-lifecycle";
+import { CONFIRMATION_TTL_MS } from "@/src/lib/tools/registry";
 import {
   MAX_WIDGET_MESSAGE_LENGTH,
   parseWidgetAttachments,
@@ -31,6 +32,28 @@ import {
   readWidgetSessionToken,
   serializeWidgetSession,
 } from "@/src/lib/widget-session";
+
+async function loadPendingConfirmation(sessionId: string, workspaceId: string) {
+  const pending = await prisma.toolExecution.findFirst({
+    where: {
+      sessionId,
+      workspaceId,
+      status: "PENDING_CONFIRMATION",
+      createdAt: { gte: new Date(Date.now() - CONFIRMATION_TTL_MS) },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, toolName: true, output: true },
+  });
+
+  if (!pending) {
+    return null;
+  }
+
+  return {
+    id: pending.id,
+    summary: (pending.output as { awaiting?: string } | null)?.awaiting ?? pending.toolName,
+  };
+}
 
 type WidgetMessagesRouteContext = {
   params: Promise<{
@@ -87,12 +110,17 @@ export async function GET(request: Request, context: WidgetMessagesRouteContext)
     await runFallbackIfDue(chatbot, session.id);
   }
 
-  const messages = await prisma.chatMessage.findMany({
-    where: { sessionId: session.id },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    include: { feedback: { select: { rating: true } } },
-  });
+  const [messages, pendingConfirmation] = await Promise.all([
+    prisma.chatMessage.findMany({
+      where: { sessionId: session.id },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: { feedback: { select: { rating: true } } },
+    }),
+    session.status !== "CLOSED"
+      ? loadPendingConfirmation(session.id, chatbot.workspaceId)
+      : Promise.resolve(null),
+  ]);
 
   const leadForm = session.leadState === "PROMPTED" ? parseLeadForm(chatbot.leadForm) : null;
 
@@ -100,6 +128,7 @@ export async function GET(request: Request, context: WidgetMessagesRouteContext)
     session: serializeWidgetSession(session),
     messages: messages.reverse().map(serializeWidgetMessage),
     operatorsOnline,
+    pendingConfirmation,
     leadPrompt:
       leadForm?.enabled && session.status !== "CLOSED"
         ? {
@@ -280,14 +309,15 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
   if (resolved.started) {
     // Latency: the team notification and the offline email (FR-13.8) wait until the
     // visitor has their reply.
+    const previewText = content || "[Customer sent an attachment]";
     const notification = {
       workspaceId: chatbot.workspaceId,
       type: "NEW_CHAT",
       title: `${resolved.previous ? "Returning visitor" : "New chat"}: ${session.customerName || session.customerEmail || "a website visitor"}`,
-      body: `${chatbot.name}: ${content.slice(0, 140)}`,
+      body: `${chatbot.name}: ${previewText.slice(0, 140)}`,
       link: "/dashboard/chats",
     };
-    const alert = { customerName: session.customerName, customerEmail: session.customerEmail, firstMessage: content };
+    const alert = { customerName: session.customerName, customerEmail: session.customerEmail, firstMessage: previewText };
     afterResponse(() => createNotification(notification), "notifications");
     afterResponse(() => notifyNewChatWhileOffline(chatbot, alert), "chat-alerts");
   }
@@ -354,16 +384,20 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
     waitingForHuman: boolean,
     firstTokenMs: number | null,
   ) => {
-    const fresh = await prisma.chatSession.findUniqueOrThrow({
-      where: { id: session.id },
-      include: { chatbot: { select: { sessionTimeoutMinutes: true } } },
-    });
+    const [fresh, pendingConfirmation] = await Promise.all([
+      prisma.chatSession.findUniqueOrThrow({
+        where: { id: session.id },
+        include: { chatbot: { select: { sessionTimeoutMinutes: true } } },
+      }),
+      loadPendingConfirmation(session.id, chatbot.workspaceId),
+    ]);
 
     return {
       session: serializeWidgetSession(fresh),
       ...sessionFields,
       messages: newMessages.map(serializeWidgetMessage),
       waitingForHuman,
+      pendingConfirmation: fresh.status === "CLOSED" ? null : pendingConfirmation,
       // The AI waits until the visitor submits or skips this form.
       leadPrompt:
         leadDecision.action === "PROMPT"

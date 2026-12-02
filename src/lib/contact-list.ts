@@ -29,6 +29,9 @@ export type ContactListItem = {
 
 export type ContactListResult = {
   total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
   contacts: ContactListItem[];
 };
 
@@ -84,25 +87,42 @@ export type ContactDetail = {
   }>;
 };
 
-/** `query` searches name, email and phone; `take` is clamped to 1..100 (default 50). */
+/** `query` searches name, email and phone; supports pagination and hiding anonymous visitors (`UI-39`). */
 export async function loadContactList(
   workspaceId: string,
-  options: { query?: string | null; take?: number } = {},
+  options: {
+    query?: string | null;
+    page?: number;
+    pageSize?: number;
+    take?: number;
+    hideAnonymous?: boolean;
+  } = {},
 ): Promise<ContactListResult> {
   const query = options.query?.trim().slice(0, 120);
-  const take = Math.min(100, Math.max(1, Math.floor(options.take ?? 0) || 50));
-  const where: Prisma.ContactWhereInput = { workspaceId };
+  const rawSize = options.pageSize ?? options.take ?? 50;
+  const pageSize = Math.min(100, Math.max(1, Math.floor(rawSize) || 50));
+  const page = Math.max(1, Math.floor(options.page ?? 1) || 1);
+  const and: Prisma.ContactWhereInput[] = [];
 
   if (query) {
     const contains = { contains: query, mode: "insensitive" as const };
-    where.OR = [{ name: contains }, { email: contains }, { phone: contains }];
+    and.push({ OR: [{ name: contains }, { email: contains }, { phone: contains }] });
   }
+
+  if (options.hideAnonymous) {
+    and.push({
+      OR: [{ name: { not: null } }, { email: { not: null } }, { phone: { not: null } }],
+    });
+  }
+
+  const where: Prisma.ContactWhereInput = and.length ? { workspaceId, AND: and } : { workspaceId };
 
   const [contacts, total] = await Promise.all([
     prisma.contact.findMany({
       where,
       orderBy: { lastSeenAt: "desc" },
-      take,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
       select: {
         id: true,
         name: true,
@@ -122,8 +142,13 @@ export async function loadContactList(
     prisma.contact.count({ where }),
   ]);
 
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+
   return {
     total,
+    page: Math.min(page, pageCount),
+    pageSize,
+    pageCount,
     contacts: contacts.map((contact) => ({
       id: contact.id,
       name: contact.name,

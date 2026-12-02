@@ -189,56 +189,67 @@ export type LeadValidationResult =
   | { ok: true; values: LeadValues }
   | { ok: false; errors: Record<string, string> };
 
+/** Validates one lead form field live as the visitor types (`USE-2`) or on submit. */
+export function validateLeadFieldValue(
+  field: LeadFormField,
+  rawValue: unknown,
+): { error: string | null; normalized: string | null } {
+  const max = field.type === "textarea" ? 1000 : 200;
+  const input = text(rawValue, max);
+
+  if (!input) {
+    return {
+      error: field.required ? `${field.label} is required.` : null,
+      normalized: null,
+    };
+  }
+
+  if (field.type === "email") {
+    const email = normalizeEmail(input);
+    return email
+      ? { error: null, normalized: email }
+      : { error: "Enter a valid email, like name@example.com.", normalized: null };
+  }
+
+  if (field.type === "phone") {
+    const phone = normalizePhone(input);
+    return phone
+      ? { error: null, normalized: phone }
+      : { error: "Enter a valid phone number with country code, like +92 300 1234567.", normalized: null };
+  }
+
+  if (field.type === "number" && !/^-?\d+(\.\d+)?$/.test(input)) {
+    return { error: `${field.label} must be a number.`, normalized: null };
+  }
+
+  if (field.type === "select" && !field.options?.includes(input)) {
+    return { error: `Choose one of the options for ${field.label}.`, normalized: null };
+  }
+
+  return { error: null, normalized: input };
+}
+
 /** Validates a lead form submission (SRS: email format, required fields). */
 export function validateLeadSubmission(form: LeadFormConfig, raw: Record<string, unknown>): LeadValidationResult {
   const errors: Record<string, string> = {};
   const values: LeadValues = { name: null, email: null, phone: null, company: null, fields: [] };
 
   for (const field of form.fields) {
-    const max = field.type === "textarea" ? 1000 : 200;
-    const input = text(raw[field.key], max);
+    const result = validateLeadFieldValue(field, raw[field.key]);
 
-    if (!input) {
-      if (field.required) {
-        errors[field.key] = `${field.label} is required.`;
-      }
+    if (result.error) {
+      errors[field.key] = result.error;
       continue;
     }
 
-    let value = input;
-
-    if (field.type === "email") {
-      const email = normalizeEmail(input);
-
-      if (!email) {
-        errors[field.key] = "Enter a valid email, like name@example.com.";
-        continue;
-      }
-
-      value = email;
-    } else if (field.type === "phone") {
-      const phone = normalizePhone(input);
-
-      if (!phone) {
-        errors[field.key] = "Enter a valid phone number with country code, like +92 300 1234567.";
-        continue;
-      }
-
-      value = phone;
-    } else if (field.type === "number") {
-      if (!/^-?\d+(\.\d+)?$/.test(input)) {
-        errors[field.key] = `${field.label} must be a number.`;
-        continue;
-      }
-    } else if (field.type === "select" && !field.options?.includes(input)) {
-      errors[field.key] = `Choose one of the options for ${field.label}.`;
+    if (!result.normalized) {
       continue;
     }
 
     if (field.key === "name" || field.key === "email" || field.key === "phone" || field.key === "company") {
-      values[field.key] = value;
+      values[field.key] = result.normalized;
     } else {
-      values.fields.push({ key: field.key, label: field.label, value });
+      values.fields.push({ key: field.key, label: field.label, value: result.normalized });
     }
   }
 

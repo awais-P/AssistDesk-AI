@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   channelBadgeClass,
@@ -14,6 +15,11 @@ import { RelativeTime } from "./notifications-bell";
 type ContactsWorkspaceProps = {
   initialContacts: ContactListItem[];
   initialTotal: number;
+  initialPage?: number;
+  initialPageSize?: number;
+  initialPageCount?: number;
+  initialQuery?: string;
+  initialHideAnonymous?: boolean;
 };
 
 const SEARCH_DELAY_MS = 300;
@@ -39,34 +45,59 @@ function contactChannels(contact: ContactListItem) {
   return channelOrder.filter((channel) => channels.has(channel));
 }
 
-export function ContactsWorkspace({ initialContacts, initialTotal }: ContactsWorkspaceProps) {
+export function ContactsWorkspace({
+  initialContacts,
+  initialTotal,
+  initialPage = 1,
+  initialPageSize = 50,
+  initialPageCount = Math.max(1, Math.ceil(initialTotal / 50)),
+  initialQuery = "",
+  initialHideAnonymous = false,
+}: ContactsWorkspaceProps) {
+  const pathname = usePathname();
   const [contacts, setContacts] = useState(initialContacts);
   const [total, setTotal] = useState(initialTotal);
-  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(initialPage);
+  const [pageSize, setPageSize] = useState(initialPageSize);
+  const [pageCount, setPageCount] = useState(initialPageCount);
+  const [hideAnonymous, setHideAnonymous] = useState(initialHideAnonymous);
+  const [search, setSearch] = useState(initialQuery);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
-  // The query whose results are on screen (the server rendered the empty search).
-  const lastQuery = useRef("");
+  const lastParams = useRef(
+    JSON.stringify({
+      q: initialQuery,
+      page: initialPage,
+      pageSize: initialPageSize,
+      hideAnonymous: initialHideAnonymous,
+    }),
+  );
 
-  // Debounced live search.
+  // Debounced live search, anonymous filter & pagination (`UI-39`).
   useEffect(() => {
     const query = search.trim();
+    const signature = JSON.stringify({ q: query, page, pageSize, hideAnonymous });
 
-    if (query === lastQuery.current) {
+    if (signature === lastParams.current) {
       return;
     }
 
     const controller = new AbortController();
+    const delay = query !== (JSON.parse(lastParams.current) as { q: string }).q ? SEARCH_DELAY_MS : 0;
     const timer = window.setTimeout(async () => {
       setIsLoading(true);
       setError("");
 
       try {
-        const params = new URLSearchParams({ take: "100" });
+        const params = new URLSearchParams();
 
-        if (query) {
-          params.set("q", query);
-        }
+        if (query) params.set("q", query);
+        if (page > 1) params.set("page", String(page));
+        if (pageSize !== 50) params.set("pageSize", String(pageSize));
+        if (hideAnonymous) params.set("hideAnonymous", "true");
+
+        const queryString = params.toString();
+        window.history.replaceState(null, "", queryString ? `${pathname}?${queryString}` : pathname);
 
         const response = await fetch(`/api/contacts?${params.toString()}`, {
           signal: controller.signal,
@@ -74,6 +105,9 @@ export function ContactsWorkspace({ initialContacts, initialTotal }: ContactsWor
         const data = await readJson<{
           error?: string;
           total?: number;
+          page?: number;
+          pageSize?: number;
+          pageCount?: number;
           contacts?: ContactListItem[];
         }>(response);
 
@@ -82,9 +116,16 @@ export function ContactsWorkspace({ initialContacts, initialTotal }: ContactsWor
           return;
         }
 
-        lastQuery.current = query;
+        lastParams.current = JSON.stringify({
+          q: query,
+          page: data.page ?? page,
+          pageSize: data.pageSize ?? pageSize,
+          hideAnonymous,
+        });
         setContacts(data.contacts ?? []);
         setTotal(data.total ?? 0);
+        setPage(data.page ?? page);
+        setPageCount(data.pageCount ?? 1);
       } catch (fetchError) {
         if ((fetchError as Error).name !== "AbortError") {
           setError("Something went wrong while searching customers.");
@@ -94,14 +135,14 @@ export function ContactsWorkspace({ initialContacts, initialTotal }: ContactsWor
           setIsLoading(false);
         }
       }
-    }, SEARCH_DELAY_MS);
+    }, delay);
 
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       setIsLoading(false);
     };
-  }, [search]);
+  }, [search, page, pageSize, hideAnonymous, pathname]);
 
   const hasQuery = Boolean(search.trim());
 
@@ -118,37 +159,59 @@ export function ContactsWorkspace({ initialContacts, initialTotal }: ContactsWor
         </p>
       </div>
 
-      <div className="mt-6 flex flex-col gap-2">
-        <label htmlFor="contacts-search" className="text-sm font-medium text-white">
-          Search
-        </label>
-        <div className="inline-flex h-11 w-full max-w-xl items-center rounded-lg border border-white/10 bg-[#111111] px-3">
-          <svg
-            viewBox="0 0 24 24"
-            className="h-4 w-4 shrink-0 text-slate-400"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3-3" />
-          </svg>
-          <input
-            id="contacts-search"
-            type="search"
-            value={search}
-            maxLength={120}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Name, email or phone number"
-            className="ml-3 min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
-          />
-          {isLoading ? (
-            <span role="status" className="ml-3 text-xs text-slate-500">
-              Searching...
-            </span>
-          ) : null}
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-1 flex-col gap-2">
+          <label htmlFor="contacts-search" className="text-sm font-medium text-white">
+            Search
+          </label>
+          <div className="inline-flex h-11 w-full max-w-xl items-center rounded-lg border border-white/10 bg-[#111111] px-3">
+            <svg
+              viewBox="0 0 24 24"
+              className="h-4 w-4 shrink-0 text-slate-400"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3-3" />
+            </svg>
+            <input
+              id="contacts-search"
+              type="search"
+              value={search}
+              maxLength={120}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Name, email or phone number"
+              className="ml-3 min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
+            />
+            {isLoading ? (
+              <span role="status" className="ml-3 text-xs text-slate-500">
+                Searching...
+              </span>
+            ) : null}
+          </div>
         </div>
+
+        <label
+          htmlFor="contacts-hide-anonymous"
+          className="inline-flex h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-white/10 bg-[#111111] px-3.5 text-sm text-slate-200 select-none hover:bg-[#191919]"
+        >
+          <input
+            id="contacts-hide-anonymous"
+            type="checkbox"
+            checked={hideAnonymous}
+            onChange={(event) => {
+              setHideAnonymous(event.target.checked);
+              setPage(1);
+            }}
+            className="h-4 w-4 accent-white"
+          />
+          Hide anonymous visitors
+        </label>
       </div>
 
       {error ? (
@@ -162,8 +225,8 @@ export function ContactsWorkspace({ initialContacts, initialTotal }: ContactsWor
 
       <p className="mt-5 text-sm text-slate-400" aria-live="polite">
         {total === 1 ? "1 customer" : `${total.toLocaleString("en-US")} customers`}
-        {hasQuery ? " match your search" : ""}
-        {contacts.length < total ? ` · showing the ${contacts.length} most recent` : ""}
+        {hasQuery ? " match your search" : hideAnonymous ? " (anonymous hidden)" : ""}
+        {total > 0 ? ` · page ${page} of ${pageCount}` : ""}
       </p>
 
       <div
@@ -298,6 +361,50 @@ export function ContactsWorkspace({ initialContacts, initialTotal }: ContactsWor
           </div>
         )}
       </div>
+
+      {total > 0 ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-400">
+          <div className="flex items-center gap-2">
+            <label htmlFor="contacts-page-size">Rows per page</label>
+            <select
+              id="contacts-page-size"
+              value={pageSize}
+              onChange={(event) => {
+                setPageSize(Number(event.target.value));
+                setPage(1);
+              }}
+              className="h-9 rounded-lg border border-white/10 bg-[#111111] px-2.5 text-sm text-white outline-none focus:border-white"
+            >
+              {[25, 50, 100].map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1 || isLoading}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              className="inline-flex h-9 items-center rounded-lg border border-white/10 bg-[#111111] px-3 text-white transition hover:bg-[#191919] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span>
+              Page {page} of {pageCount}
+            </span>
+            <button
+              type="button"
+              disabled={page >= pageCount || isLoading}
+              onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+              className="inline-flex h-9 items-center rounded-lg border border-white/10 bg-[#111111] px-3 text-white transition hover:bg-[#191919] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

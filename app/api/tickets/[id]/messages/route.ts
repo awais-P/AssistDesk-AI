@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { sendTicketReplyEmail } from "@/src/lib/mailer";
 import { prisma } from "@/src/lib/prisma";
+import { readJsonObject } from "@/src/lib/request-body";
 
 type TicketMessagesRouteContext = {
   params: Promise<{
@@ -31,13 +32,13 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  let body: CreateTicketMessagePayload;
+  const parsed = await readJsonObject(request);
 
-  try {
-    body = (await request.json()) as CreateTicketMessagePayload;
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  if (!parsed.ok) {
+    return parsed.response;
   }
+
+  const body = parsed.body as CreateTicketMessagePayload;
 
   const content = typeof body.content === "string" ? body.content.trim() : "";
   const requestedMode = body.mode ?? "reply";

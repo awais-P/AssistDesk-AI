@@ -9,16 +9,20 @@ const commonHeaders = [
   ...(isProduction ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : []),
 ];
 
+const scriptSrc =
+  process.env.NODE_ENV === "production"
+    ? "script-src 'self' 'unsafe-inline'"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
+
 /**
  * Every page except the chat widget: no other site may put it in a frame (clickjacking),
- * and forms, plugins and <base> stay on this origin. Scripts are not restricted here
- * because Next.js adds inline scripts without a nonce.
+ * and forms, plugins, scripts and <base> stay on this origin.
  */
 const appHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   {
     key: "Content-Security-Policy",
-    value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+    value: `frame-ancestors 'none'; ${scriptSrc}; base-uri 'self'; form-action 'self'; object-src 'none'`,
   },
   { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self), payment=()" },
 ];
@@ -28,7 +32,10 @@ const appHeaders = [
  * checked by the widget itself against the chatbot's Allowed Domains (fail-closed).
  */
 const widgetHeaders = [
-  { key: "Content-Security-Policy", value: "base-uri 'self'; form-action 'self'; object-src 'none'" },
+  {
+    key: "Content-Security-Policy",
+    value: `${scriptSrc}; base-uri 'self'; form-action 'self'; object-src 'none'`,
+  },
 ];
 
 const nextConfig: NextConfig = {

@@ -3,15 +3,12 @@ import { recordAudit } from "@/src/lib/audit";
 import { startTrial } from "@/src/lib/billing";
 import { Prisma } from "@/app/generated/prisma/client";
 import {
-  AUTH_COOKIE_NAME,
-  createSession,
   createSlug,
   createUniqueUsername,
   createUniqueWorkspaceSlug,
   generateEmailVerificationToken,
   hashPassword,
   isValidEmail,
-  sessionCookieOptions,
   validateNewPassword,
 } from "@/src/lib/auth";
 import { sendVerificationEmail } from "@/src/lib/mailer";
@@ -144,7 +141,6 @@ export async function POST(request: Request) {
   // here must not block the sign-up; the workspace then simply has no plan yet.
   await startTrial(user.workspaceId).catch((error) => console.error("[billing] Could not start the trial:", error));
 
-  const session = await createSession(user.id);
   await recordAudit({
     workspaceId: user.workspaceId,
     actor: { type: "USER", id: user.id, name: user.fullName },
@@ -155,17 +151,12 @@ export async function POST(request: Request) {
     targetId: user.id,
     request,
   });
-  const response = NextResponse.json({
+
+  // SEC-21: Do not issue a login session until the user verifies their email address.
+  return NextResponse.json({
     success: true,
-    redirectTo: "/setup",
-    message: "Account created successfully. Continue setting up your AI agent.",
+    requiresVerification: true,
+    redirectTo: `/verify-email?pending=true&email=${encodeURIComponent(email)}`,
+    message: "Account created successfully. Please check your inbox to verify your email.",
   });
-
-  response.cookies.set(
-    AUTH_COOKIE_NAME,
-    session.token,
-    sessionCookieOptions(session.expiresAt),
-  );
-
-  return response;
 }

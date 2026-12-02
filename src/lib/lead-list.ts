@@ -163,6 +163,7 @@ function orderBy(filters: LeadFilters): Prisma.LeadOrderByWithRelationInput[] {
 
 export async function loadLeadList(workspaceId: string, filters: LeadFilters, currentUserId: string) {
   const where = buildLeadWhere(workspaceId, filters, currentUserId);
+  const countsWhere = buildLeadWhere(workspaceId, { ...filters, status: null }, currentUserId);
   const [rows, total, grouped] = await Promise.all([
     prisma.lead.findMany({
       where,
@@ -172,7 +173,7 @@ export async function loadLeadList(workspaceId: string, filters: LeadFilters, cu
       take: filters.pageSize,
     }),
     prisma.lead.count({ where }),
-    prisma.lead.groupBy({ by: ["status"], where: { workspaceId }, _count: { _all: true } }),
+    prisma.lead.groupBy({ by: ["status"], where: countsWhere, _count: { _all: true } }),
   ]);
 
   const statusCounts = Object.fromEntries(LEAD_STATUSES.map((status) => [status, 0])) as Record<LeadStatus, number>;
@@ -201,17 +202,34 @@ export function csvCell(value: unknown) {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export const MAX_EXPORT_ROWS = 5000;
+export const EXPORT_BATCH_SIZE = 2000;
+export const MAX_EXPORT_ROWS = 50_000;
 
-/** FE-4: export of the filtered lead list, one column per custom field. */
+/** FE-4: export of the filtered lead list, one column per custom field. Batched so exports > 5,000 rows succeed. */
 export async function exportLeadsCsv(workspaceId: string, filters: LeadFilters, currentUserId: string) {
-  const rows = await prisma.lead.findMany({
-    where: buildLeadWhere(workspaceId, filters, currentUserId),
-    select: listSelect,
-    orderBy: orderBy(filters),
-    take: MAX_EXPORT_ROWS,
-  });
-  const leads = rows.map(serializeRow);
+  const where = buildLeadWhere(workspaceId, filters, currentUserId);
+  const sortOrder = orderBy(filters);
+  const leads: LeadListItem[] = [];
+
+  while (leads.length < MAX_EXPORT_ROWS) {
+    const batch = await prisma.lead.findMany({
+      where,
+      select: listSelect,
+      orderBy: sortOrder,
+      skip: leads.length,
+      take: Math.min(EXPORT_BATCH_SIZE, MAX_EXPORT_ROWS - leads.length),
+    });
+
+    if (batch.length === 0) {
+      break;
+    }
+
+    leads.push(...batch.map(serializeRow));
+
+    if (batch.length < EXPORT_BATCH_SIZE) {
+      break;
+    }
+  }
   const customColumns = new Map<string, string>();
 
   for (const lead of leads) {

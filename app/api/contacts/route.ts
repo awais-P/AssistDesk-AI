@@ -15,9 +15,14 @@ export async function GET(request: Request) {
   }
 
   const params = new URL(request.url).searchParams;
+  const page = Number(params.get("page")) || 1;
+  const pageSize = Number(params.get("pageSize") || params.get("take")) || 50;
+  const hideAnonymous = params.get("hideAnonymous") === "true" || params.get("hideAnonymous") === "1";
   const result = await loadContactList(session.user.workspaceId, {
     query: params.get("q"),
-    take: Number(params.get("take")) || 50,
+    page,
+    pageSize,
+    hideAnonymous,
   });
 
   return NextResponse.json(result);

@@ -24,7 +24,18 @@ function EyeOffIcon({ className = "w-5 h-5" }: { className?: string }) {
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  const emailInlineError =
+    emailTouched && !email.trim()
+      ? "Enter your email address or username."
+      : emailTouched && email.includes("@") && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())
+        ? "That email address looks incomplete."
+        : "";
+  const passwordInlineError =
+    passwordTouched && !password ? "Enter your password." : "";
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [unverified, setUnverified] = useState(false);
@@ -172,12 +183,22 @@ export default function LoginPage() {
                     id="email"
                     type="text"
                     value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      if (error) setError("");
+                    }}
+                    onBlur={() => setEmailTouched(true)}
                     placeholder="you@company.com"
                     autoComplete="username"
                     disabled={isLoading}
-                    className="w-full rounded-2xl border border-white/10 bg-black px-4 py-3 text-white outline-none transition focus:border-white disabled:opacity-60"
+                    aria-invalid={Boolean(emailInlineError) || undefined}
+                    className={`w-full rounded-2xl border bg-black px-4 py-3 text-white outline-none transition focus:border-white disabled:opacity-60 ${
+                      emailInlineError ? "border-red-500/60" : "border-white/10"
+                    }`}
                   />
+                  {emailInlineError ? (
+                    <p className="mt-1.5 text-xs text-red-300">{emailInlineError}</p>
+                  ) : null}
                 </div>
 
                 <div>
@@ -200,11 +221,18 @@ export default function LoginPage() {
                       id="password"
                       type={showPassword ? "text" : "password"}
                       value={password}
-                      onChange={(event) => setPassword(event.target.value)}
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                        if (error) setError("");
+                      }}
+                      onBlur={() => setPasswordTouched(true)}
                       placeholder="Your password"
                       autoComplete="current-password"
                       disabled={isLoading}
-                      className="w-full rounded-2xl border border-white/10 bg-black px-4 py-3 pr-11 text-white outline-none transition focus:border-white disabled:opacity-60"
+                      aria-invalid={Boolean(passwordInlineError) || undefined}
+                      className={`w-full rounded-2xl border bg-black px-4 py-3 pr-11 text-white outline-none transition focus:border-white disabled:opacity-60 ${
+                        passwordInlineError ? "border-red-500/60" : "border-white/10"
+                      }`}
                     />
                     <button
                       type="button"
@@ -216,6 +244,9 @@ export default function LoginPage() {
                       {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
                   </div>
+                  {passwordInlineError ? (
+                    <p className="mt-1.5 text-xs text-red-300">{passwordInlineError}</p>
+                  ) : null}
                 </div>
 
                 {successMessage ? (

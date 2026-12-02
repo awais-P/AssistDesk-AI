@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { defaultChatbotWelcomeMessage } from "@/src/lib/chatbot-config";
-import type { PublicLeadForm } from "@/src/lib/lead-form";
+import { validateLeadFieldValue, type PublicLeadForm } from "@/src/lib/lead-form";
 import { QUICK_EMOJIS } from "@/src/lib/emoji-set";
 import { readReplyStream } from "@/src/lib/reply-stream-client";
 import { VoiceCallPanel } from "./voice-call-panel";
@@ -116,7 +116,7 @@ const PHONE_PATTERN = /^[+()\d\s-]{6,20}$/;
 const emojis = QUICK_EMOJIS;
 
 const iconButtonClass =
-  "flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40";
+  "flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40";
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat(undefined, {
@@ -297,6 +297,11 @@ function AttachmentList({ attachments }: { attachments: WidgetAttachment[] }) {
   );
 }
 
+type PendingConfirmation = {
+  id: string;
+  summary: string;
+};
+
 type SendResult = {
   error?: string;
   retryAfterSeconds?: number;
@@ -306,6 +311,7 @@ type SendResult = {
   previousSession?: { id: string; closedReason: string | null } | null;
   messages?: WidgetMessage[];
   leadPrompt?: LeadPrompt | null;
+  pendingConfirmation?: PendingConfirmation | null;
 };
 
 export function ChatbotWidgetClient({
@@ -345,6 +351,7 @@ export function ChatbotWidgetClient({
   const [now, setNow] = useState(() => Date.now());
   const [liveUpdates, setLiveUpdates] = useState(true);
   const [leadPrompt, setLeadPrompt] = useState<LeadPrompt | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const [leadValues, setLeadValues] = useState<Record<string, string>>({});
   const [leadErrors, setLeadErrors] = useState<Record<string, string>>({});
   const [leadConsent, setLeadConsent] = useState(false);
@@ -528,6 +535,7 @@ export function ChatbotWidgetClient({
         operatorsOnline?: boolean;
         session?: WidgetSessionState | null;
         leadPrompt?: LeadPrompt | null;
+        pendingConfirmation?: PendingConfirmation | null;
       };
 
       if (!response.ok) {
@@ -547,6 +555,7 @@ export function ChatbotWidgetClient({
       }
 
       setSession(data.session);
+      setPendingConfirmation(data.pendingConfirmation ?? null);
       setMessages((current) => mergeMessages(current, data.messages ?? []));
       setRatings((current) => {
         const next = { ...current };
@@ -824,6 +833,7 @@ export function ChatbotWidgetClient({
             stopStreaming();
             applyResult(event as SendResult);
             setLeadPrompt((event as SendResult).leadPrompt ?? null);
+            setPendingConfirmation((event as SendResult).pendingConfirmation ?? null);
           } else if (event.type === "error") {
             stopStreaming();
             setError(typeof event.error === "string" ? event.error : "The reply could not be finished.");
@@ -857,6 +867,7 @@ export function ChatbotWidgetClient({
 
       applyResult(data);
       setLeadPrompt(data.leadPrompt ?? null);
+      setPendingConfirmation(data.pendingConfirmation ?? null);
     } catch {
       stopStreaming();
       restoreDraft("Your message was not sent. Check your connection and try again.");
@@ -1322,6 +1333,16 @@ export function ChatbotWidgetClient({
             );
           }
 
+          if (message.sender === "SYSTEM") {
+            return (
+              <div key={message.id} className="my-1 flex justify-center">
+                <div className="max-w-[90%] rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-center text-xs text-slate-600">
+                  {message.content}
+                </div>
+              </div>
+            );
+          }
+
           const isUser = message.sender === "USER";
           const isPending = message.id.startsWith("pending-");
 
@@ -1329,7 +1350,7 @@ export function ChatbotWidgetClient({
             <div key={message.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
               <div className="max-w-[82%]">
                 {!isUser && message.sender === "AGENT" && message.authorName ? (
-                  <p className="mb-1 pl-2 text-xs font-medium text-slate-500">{message.authorName}</p>
+                  <p className="mb-1 pl-2 text-xs font-medium text-slate-600">{message.authorName}</p>
                 ) : null}
                 <div
                   className={`rounded-[22px] px-5 py-3 text-sm leading-6 shadow-sm ${
@@ -1454,6 +1475,40 @@ export function ChatbotWidgetClient({
           </div>
         ) : null}
 
+        {pendingConfirmation && session?.status !== "CLOSED" && !leadPrompt ? (
+          <section
+            className="rounded-[22px] border bg-white p-4 shadow-sm"
+            style={{ borderColor: `${config.primaryColor}55` }}
+            aria-label="Confirm action"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Action confirmation needed
+            </p>
+            <p className="mt-1 text-sm font-medium text-slate-800">
+              {pendingConfirmation.summary}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => void sendMessage("Yes, confirm.")}
+                className="h-9 rounded-full px-4 text-sm font-semibold text-white transition disabled:opacity-60"
+                style={{ backgroundColor: config.primaryColor }}
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => void sendMessage("No, cancel.")}
+                className="h-9 rounded-full border border-slate-200 px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        ) : null}
+
         {leadPrompt ? (
           <section
             className="rounded-[22px] border bg-white p-4 shadow-sm"
@@ -1462,7 +1517,7 @@ export function ChatbotWidgetClient({
           >
             <p className="text-sm font-semibold text-slate-800">{leadPrompt.form.title}</p>
             {leadPrompt.form.description ? (
-              <p className="mt-1 text-xs text-slate-500">{leadPrompt.form.description}</p>
+              <p className="mt-1 text-xs text-slate-600">{leadPrompt.form.description}</p>
             ) : null}
             <form
               className="mt-3 grid gap-2"
@@ -1476,8 +1531,19 @@ export function ChatbotWidgetClient({
                 const id = `lead-${field.key}`;
                 const value = leadFieldValues[field.key] ?? "";
                 const fieldError = leadErrors[field.key];
-                const onChange = (next: string) =>
+                const onChange = (next: string) => {
                   setLeadValues((current) => ({ ...current, [field.key]: next }));
+                  const check = validateLeadFieldValue(field, next);
+                  setLeadErrors((current) => {
+                    const updated = { ...current };
+                    if (check.error && (next.trim() !== "" || current[field.key])) {
+                      updated[field.key] = check.error;
+                    } else {
+                      delete updated[field.key];
+                    }
+                    return updated;
+                  });
+                };
                 const fieldClass = `w-full rounded-xl border px-3 text-sm outline-none focus:border-slate-400 ${
                   fieldError ? "border-red-300" : "border-slate-200"
                 }`;
@@ -1579,7 +1645,7 @@ export function ChatbotWidgetClient({
                     type="button"
                     disabled={isSubmittingLead}
                     onClick={() => void answerLeadForm(true)}
-                    className="h-9 rounded-full px-4 text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-60"
+                    className="h-9 rounded-full px-4 text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-60"
                   >
                     Skip
                   </button>
@@ -1610,7 +1676,7 @@ export function ChatbotWidgetClient({
                 ? "Before we start, how can we reach you?"
                 : "Get notified when we reply"}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-600">
               {missingContactFields.length > 0
                 ? `We need your ${missingContactFields.join(" and ")} to continue.`
                 : "Leave your email and we'll send you the answer if you close this window."}
@@ -1668,7 +1734,7 @@ export function ChatbotWidgetClient({
                 <button
                   type="button"
                   onClick={() => setContactDismissed(true)}
-                  className="h-9 rounded-full px-4 text-sm text-slate-500 hover:bg-slate-100"
+                  className="h-9 rounded-full px-4 text-sm text-slate-600 hover:bg-slate-100"
                 >
                   Not now
                 </button>
@@ -1680,7 +1746,7 @@ export function ChatbotWidgetClient({
 
       <footer className="shrink-0 border-t border-slate-200 bg-white px-4 pb-3 pt-3">
         {conversationEnded ? (
-          <p className="mb-2 rounded-2xl bg-slate-50 px-4 py-2.5 text-center text-xs text-slate-500">
+          <p className="mb-2 rounded-2xl bg-slate-50 px-4 py-2.5 text-center text-xs text-slate-600">
             This conversation has ended. Send a message to start a new one — we&apos;ll remember what
             we talked about.
           </p>

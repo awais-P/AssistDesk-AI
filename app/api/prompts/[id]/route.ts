@@ -108,7 +108,14 @@ export async function DELETE(_request: Request, context: PromptRouteContext) {
     );
   }
 
-  await prisma.promptTemplate.delete({ where: { id: existing.id } });
+  await prisma.$transaction([
+    prisma.promptTemplate.delete({ where: { id: existing.id } }),
+    prisma.workspaceSetting.upsert({
+      where: { workspaceId: session.user.workspaceId },
+      update: { promptsSeeded: true },
+      create: { workspaceId: session.user.workspaceId, promptsSeeded: true },
+    }),
+  ]);
 
   return NextResponse.json({ success: true });
 }

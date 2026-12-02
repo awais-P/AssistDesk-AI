@@ -129,7 +129,11 @@ async function periodStats(workspaceId: string, from: Date, to: Date, channel: A
     prisma.lead.count({ where: { workspaceId, createdAt: { gte: from, lt: to }, ...channelWhere(channel) } }),
     prisma.messageFeedback.groupBy({
       by: ["rating"],
-      where: { workspaceId, createdAt: { gte: from, lt: to } },
+      where: {
+        workspaceId,
+        createdAt: { gte: from, lt: to },
+        ...(channel ? { message: { is: { session: { channel: channel as ChannelType } } } } : {}),
+      },
       _count: { _all: true },
     }),
   ]);
@@ -204,12 +208,21 @@ export async function loadAnalyticsDashboard(workspaceId: string, range: Analyti
       _count: { _all: true },
     }),
     prisma.messageFeedback.findMany({
-      where: { workspaceId, createdAt: { gte: from, lt: to } },
+      where: {
+        workspaceId,
+        createdAt: { gte: from, lt: to },
+        ...(channel ? { message: { is: { session: { channel: channel as ChannelType } } } } : {}),
+      },
       select: { rating: true, messageId: true },
       take: MAX_ROWS,
     }),
     prisma.sessionEvent.findMany({
-      where: { workspaceId, type: "HUMAN_TAKEOVER", createdAt: { gte: from, lt: to } },
+      where: {
+        workspaceId,
+        type: "HUMAN_TAKEOVER",
+        createdAt: { gte: from, lt: to },
+        ...(channel ? { session: { channel: channel as ChannelType } } : {}),
+      },
       select: { sessionId: true },
       distinct: ["sessionId"],
     }),
@@ -531,15 +544,33 @@ export async function loadAnalyticsReports(workspaceId: string, range: Analytics
       select: { id: true, channel: true, messageCount: true, startedAt: true, lastActivityAt: true, contactId: true, status: true },
       take: MAX_ROWS,
     }),
-    prisma.contact.count({ where: { workspaceId, firstSeenAt: { gte: from, lt: to } } }),
-    prisma.contact.count({ where: { workspaceId, lastSeenAt: { gte: from, lt: to } } }),
+    prisma.contact.count({
+      where: {
+        workspaceId,
+        firstSeenAt: { gte: from, lt: to },
+        ...(channel ? { sessions: { some: { channel: channel as ChannelType } } } : {}),
+      },
+    }),
+    prisma.contact.count({
+      where: {
+        workspaceId,
+        lastSeenAt: { gte: from, lt: to },
+        ...(channel
+          ? { sessions: { some: { channel: channel as ChannelType, startedAt: { gte: from, lt: to } } } }
+          : {}),
+      },
+    }),
     prisma.lead.findMany({
       where: { workspaceId, createdAt: { gte: from, lt: to }, ...channelWhere(channel) },
       select: { status: true, source: true, channel: true, sessionId: true, score: true },
       take: MAX_ROWS,
     }),
     prisma.ticket.findMany({
-      where: { workspaceId, createdAt: { gte: from, lt: to } },
+      where: {
+        workspaceId,
+        createdAt: { gte: from, lt: to },
+        ...(channel ? { source: channel === "WEB_WIDGET" ? "WEB" : channel } : {}),
+      },
       select: { status: true, source: true, priority: true },
       take: MAX_ROWS,
     }),
@@ -665,9 +696,14 @@ export async function loadImprovementAreas(workspaceId: string, range: Analytics
     prisma.aiInteraction.count({ where: { ...base, OR: [{ grounded: false }, { usedFallback: true }] } }),
     prisma.aiInteraction.count({ where: { ...base, reviewedAt: { not: null } } }),
     prisma.messageFeedback.findMany({
-      where: { workspaceId, rating: { lt: 0 }, createdAt: { gte: from, lt: to } },
+      where: {
+        workspaceId,
+        rating: { lt: 0 },
+        createdAt: { gte: from, lt: to },
+        ...(channel ? { message: { is: { session: { channel: channel as ChannelType } } } } : {}),
+      },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take: 200,
       select: {
         id: true,
         comment: true,
@@ -677,15 +713,21 @@ export async function loadImprovementAreas(workspaceId: string, range: Analytics
       },
     }),
     prisma.sessionEvent.findMany({
-      where: { workspaceId, type: "HUMAN_TAKEOVER", createdAt: { gte: from, lt: to }, sessionId: { not: null } },
+      where: {
+        workspaceId,
+        type: "HUMAN_TAKEOVER",
+        createdAt: { gte: from, lt: to },
+        sessionId: { not: null },
+        ...(channel ? { session: { channel: channel as ChannelType } } : {}),
+      },
       orderBy: { createdAt: "desc" },
-      take: 100,
+      take: 200,
       select: { sessionId: true, createdAt: true, detail: true },
     }),
     prisma.chatSession.findMany({
       where: { workspaceId, resolution: "UNANSWERED", endedAt: { gte: from, lt: to }, ...channelWhere(channel) },
       orderBy: { endedAt: "desc" },
-      take: 20,
+      take: 100,
       select: { id: true, channel: true, endedAt: true, closedReason: true },
     }),
     prisma.aIAgent.findMany({ where: { workspaceId }, select: { id: true, name: true, confidenceThreshold: true } }),
@@ -701,7 +743,7 @@ export async function loadImprovementAreas(workspaceId: string, range: Analytics
 
   // The customer's last message before each human takeover: why the AI was not enough.
   const escalations = [];
-  for (const takeover of takeovers.slice(0, 50)) {
+  for (const takeover of takeovers.slice(0, 150)) {
     const last = await prisma.chatMessage.findFirst({
       where: { sessionId: takeover.sessionId as string, sender: "USER", createdAt: { lte: takeover.createdAt } },
       orderBy: { createdAt: "desc" },
@@ -728,12 +770,12 @@ export async function loadImprovementAreas(workspaceId: string, range: Analytics
       grounded: false,
       usedFallback: false,
     })),
-    { limit: 10 },
+    { limit: 25 },
   ).map(({ ids, ...cluster }) => ({ ...cluster, sessionIds: [...new Set(ids.map((id) => id.split(":")[0]))] }));
 
   return {
     range: { preset: range.preset, from: from.toISOString(), to: to.toISOString(), channel, timeZone: range.timeZone },
-    knowledgeGaps: clusterQuestions(gaps.map(toSample), { limit: 25 }).map(({ ids, ...cluster }) => ({
+    knowledgeGaps: clusterQuestions(gaps.map(toSample), { limit: 50 }).map(({ ids, ...cluster }) => ({
       ...cluster,
       // All questions of the group, so "mark as handled" covers every wording (max 1000).
       interactionIds: ids.slice(0, 1000),

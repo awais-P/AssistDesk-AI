@@ -75,16 +75,22 @@ async function parseKnowledgeSourcePayload(
     };
   }
 
-  const body = (await request.json()) as JsonKnowledgeSourcePayload;
+  const rawBody = (await request.json().catch(() => null)) as unknown;
+
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    throw new Error("Invalid request body.");
+  }
+
+  const body = rawBody as JsonKnowledgeSourcePayload;
 
   return {
-    title: body.title?.trim() || "",
-    type: body.type || "URL",
-    sourceUrl: body.sourceUrl?.trim() || null,
-    rawText: body.rawText?.trim() || null,
-    fileName: body.fileName?.trim() || null,
-    mimeType: body.mimeType?.trim() || null,
-    agentId: body.agentId?.trim() || null,
+    title: typeof body.title === "string" ? body.title.trim() : "",
+    type: (typeof body.type === "string" ? body.type : "URL") as KnowledgeSourceType,
+    sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl.trim() || null : null,
+    rawText: typeof body.rawText === "string" ? body.rawText.trim() || null : null,
+    fileName: typeof body.fileName === "string" ? body.fileName.trim() || null : null,
+    mimeType: typeof body.mimeType === "string" ? body.mimeType.trim() || null : null,
+    agentId: typeof body.agentId === "string" ? body.agentId.trim() || null : null,
     crawlMode: body.crawlMode === "CRAWL" ? "CRAWL" : "SINGLE",
     maxPages: Number(body.maxPages || 1),
     uploadedFile: null,

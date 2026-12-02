@@ -150,12 +150,13 @@ async function register(body: Record<string, unknown>) {
 }
 
 describe("IT-15 BR-2 account registration - FR-1.1, FR-1.2, FR-1.3", () => {
-  it("IT-15.01 R1 a complete, valid registration creates the account and opens setup", async () => {
+  it("IT-15.01 R1 a complete, valid registration creates the account and requests email verification", async () => {
     const email = `br-new-${suffix}@example.com`;
     signupEmails.push(email);
     const result = await register({ fullName: "Ayesha Khan", email, password: "Secure-Pass-2026" });
     expect(result.status).toBe(200);
-    expect(result.body.redirectTo).toBe("/setup");
+    expect(result.body.requiresVerification).toBe(true);
+    expect(result.body.redirectTo).toBe(`/verify-email?pending=true&email=${encodeURIComponent(email)}`);
   });
 
   it("IT-15.02 R2 a registration without a full name is refused", async () => {

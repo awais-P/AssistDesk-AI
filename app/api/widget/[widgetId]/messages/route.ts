@@ -280,14 +280,15 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
   if (resolved.started) {
     // Latency: the team notification and the offline email (FR-13.8) wait until the
     // visitor has their reply.
+    const previewText = content || "[Customer sent an attachment]";
     const notification = {
       workspaceId: chatbot.workspaceId,
       type: "NEW_CHAT",
       title: `${resolved.previous ? "Returning visitor" : "New chat"}: ${session.customerName || session.customerEmail || "a website visitor"}`,
-      body: `${chatbot.name}: ${content.slice(0, 140)}`,
+      body: `${chatbot.name}: ${previewText.slice(0, 140)}`,
       link: "/dashboard/chats",
     };
-    const alert = { customerName: session.customerName, customerEmail: session.customerEmail, firstMessage: content };
+    const alert = { customerName: session.customerName, customerEmail: session.customerEmail, firstMessage: previewText };
     afterResponse(() => createNotification(notification), "notifications");
     afterResponse(() => notifyNewChatWhileOffline(chatbot, alert), "chat-alerts");
   }

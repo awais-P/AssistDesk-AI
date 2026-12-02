@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { ChatbotWidgetClient } from "@/src/components/widget/chatbot-widget-client";
+import { SYSTEM_ACTOR, recordAudit } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
 import {
   PREVIEW_HOST,
@@ -17,7 +18,7 @@ type WidgetPageProps = {
 
 function WidgetBlocked({ message }: { message: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-white px-6 text-center text-sm text-slate-500">
+    <div className="flex min-h-screen items-center justify-center bg-white px-6 text-center text-sm text-slate-600">
       {message}
     </div>
   );
@@ -65,6 +66,20 @@ export default async function WidgetPage({ params }: WidgetPageProps) {
   }
 
   if (!tokenHost) {
+    if (embeddingHost && refererAuthority !== appAuthority) {
+      await recordAudit({
+        workspaceId: chatbot.workspaceId,
+        actor: SYSTEM_ACTOR,
+        action: "widget.origin_denied",
+        category: "access",
+        outcome: "DENIED",
+        targetType: "chatbot",
+        targetId: chatbot.id,
+        summary: `Blocked widget iframe load for "${chatbot.name}" from disallowed domain "${embeddingHost}"`,
+        metadata: { host: embeddingHost, widgetId },
+      });
+    }
+
     return (
       <WidgetBlocked message="This website is not allowed to load this chat widget. Add the domain under Chatbot → Allowed Domains." />
     );

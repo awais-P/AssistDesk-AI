@@ -4,10 +4,14 @@ import { getWorkspaceSetupState } from "@/src/lib/setup";
 import { SetupWizard } from "@/src/components/setup/setup-wizard";
 
 export default async function SetupPage() {
-  const session = await getCurrentSession();
+  const session = await getCurrentSession({ allowUnverified: true });
 
   if (!session) {
     redirect("/login");
+  }
+
+  if (!session.user.isEmailVerified && !session.user.emailVerified) {
+    redirect(`/verify-email?pending=true&email=${encodeURIComponent(session.user.email)}`);
   }
 
   const setupState = await getWorkspaceSetupState(session.user.workspaceId);

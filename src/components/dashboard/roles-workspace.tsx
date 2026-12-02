@@ -130,13 +130,14 @@ export function RolesWorkspace({ canManage }: { canManage: boolean }) {
         <form onSubmit={saveDraft} className="mt-6 max-w-4xl space-y-4 rounded-[22px] border border-white/10 bg-[#0a0a0a] p-5">
           <h2 className="text-lg font-semibold text-white">{draft.id ? `Edit "${draft.name}"` : "New role"}</h2>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-sm font-semibold text-white">
+            <label htmlFor="role-draft-name" className="block text-sm font-semibold text-white">
               Name
-              <input value={draft.name} maxLength={40} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Senior agent" className={`${inputClass} mt-1.5 font-normal`} />
+              <input id="role-draft-name" value={draft.name} maxLength={40} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Senior agent" className={`${inputClass} mt-1.5 font-normal`} />
             </label>
-            <label className="block text-sm font-semibold text-white">
+            <label htmlFor="role-draft-base" className="block text-sm font-semibold text-white">
               Based on
               <select
+                id="role-draft-base"
                 value={draft.baseRole}
                 onChange={(event) => {
                   const baseRole = event.target.value as Draft["baseRole"];
@@ -152,9 +153,9 @@ export function RolesWorkspace({ canManage }: { canManage: boolean }) {
               </select>
             </label>
           </div>
-          <label className="block text-sm font-semibold text-white">
+          <label htmlFor="role-draft-description" className="block text-sm font-semibold text-white">
             Description (optional)
-            <input value={draft.description} maxLength={200} onChange={(event) => setDraft({ ...draft, description: event.target.value })} className={`${inputClass} mt-1.5 font-normal`} />
+            <input id="role-draft-description" value={draft.description} maxLength={200} onChange={(event) => setDraft({ ...draft, description: event.target.value })} className={`${inputClass} mt-1.5 font-normal`} />
           </label>
           <fieldset>
             <legend className="text-sm font-semibold text-white">Permissions</legend>
@@ -165,8 +166,9 @@ export function RolesWorkspace({ canManage }: { canManage: boolean }) {
                 const checked = draft.granted.has(permission.key);
                 const locked = draft.baseRole !== "ADMIN" && (permission.key === "roles.manage" || permission.key === "apikeys.manage" || permission.key === "billing.manage");
                 return (
-                  <label key={permission.key} className={`flex items-start gap-2.5 text-sm ${locked ? "text-slate-500" : "text-slate-200"}`}>
+                  <label key={permission.key} htmlFor={`role-perm-${permission.key}`} className={`flex items-start gap-2.5 text-sm ${locked ? "text-slate-500" : "text-slate-200"}`}>
                     <input
+                      id={`role-perm-${permission.key}`}
                       type="checkbox"
                       checked={checked}
                       disabled={locked}

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@/app/generated/prisma/client";
 import {
   createUniqueUsername,
+  generateEmailVerificationToken,
   generateTemporaryPassword,
   getCurrentSession,
   hashPassword,
@@ -8,6 +10,7 @@ import {
 } from "@/src/lib/auth";
 import { auditUser } from "@/src/lib/audit";
 import { checkLimit, limitMessage } from "@/src/lib/billing";
+import { sendVerificationEmail } from "@/src/lib/mailer";
 import { createNotification } from "@/src/lib/notifications";
 import { prisma } from "@/src/lib/prisma";
 import { canAssignRole, requireRole } from "@/src/lib/rbac";
@@ -105,28 +108,85 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: limitMessage("seats", planCheck), code: "plan_limit" }, { status: 402 });
   }
 
-  const created = [];
+  const prepared = await Promise.all(
+    newEmails.map(async (email) => ({
+      email,
+      fullName: createNameFromEmail(email),
+      username: await createUniqueUsername(email.split("@")[0] || "user"),
+      temporaryPassword: generateTemporaryPassword(),
+      verificationToken: generateEmailVerificationToken(),
+      verificationExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    })),
+  );
 
-  for (const email of newEmails) {
-    const temporaryPassword = generateTemporaryPassword();
-    const user = await prisma.user.create({
-      data: {
-        workspaceId: session.user.workspaceId,
-        fullName: createNameFromEmail(email),
-        username: await createUniqueUsername(email.split("@")[0] || "user"),
-        email,
-        passwordHash: await hashPassword(temporaryPassword),
-        role: role as "ADMIN" | "MANAGER" | "AGENT",
-        isActive: true,
-        isEmailVerified: true,
-        emailVerified: new Date(),
-        mustChangePassword: true,
-      },
-      select: publicUserSelect,
+  let created: Array<{
+    id: string;
+    fullName: string;
+    username: string;
+    email: string;
+    role: string;
+    isActive: boolean;
+    mustChangePassword: boolean;
+    lastSeenAt: Date | null;
+    createdAt: Date;
+    temporaryPassword: string;
+    verificationToken: string;
+  }>;
+
+  try {
+    // BUG-14: create all invited members inside one transaction so concurrent duplicates return 409 instead of partial writes or 500.
+    created = await prisma.$transaction(async (tx) => {
+      const results = [];
+
+      for (const item of prepared) {
+        const user = await tx.user.create({
+          data: {
+            workspaceId: session.user.workspaceId,
+            fullName: item.fullName,
+            username: item.username,
+            email: item.email,
+            passwordHash: await hashPassword(item.temporaryPassword),
+            role: role as "ADMIN" | "MANAGER" | "AGENT",
+            isActive: true,
+            // SEC-17: invited users must confirm their email via the verification link.
+            isEmailVerified: false,
+            emailVerified: null,
+            emailVerificationToken: item.verificationToken,
+            emailVerificationExpiresAt: item.verificationExpiresAt,
+            mustChangePassword: true,
+          },
+          select: publicUserSelect,
+        });
+
+        // Returned once so the admin can share it; only the bcrypt hash is stored.
+        results.push({
+          ...user,
+          temporaryPassword: item.temporaryPassword,
+          verificationToken: item.verificationToken,
+        });
+      }
+
+      return results;
     });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json(
+        { error: "One or more provided email addresses already have an AssistDesk account." },
+        { status: 409 },
+      );
+    }
 
-    // Returned once so the admin can share it; only the bcrypt hash is stored.
-    created.push({ ...user, temporaryPassword });
+    throw error;
+  }
+
+  for (const user of created) {
+    await sendVerificationEmail({
+      email: user.email,
+      fullName: user.fullName,
+      verificationToken: user.verificationToken,
+    }).catch((err) => {
+      console.error("[users] Failed to send verification email:", err);
+    });
   }
 
   await createNotification({
@@ -150,7 +210,7 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({
-    users: created,
+    users: created.map(({ verificationToken: _verificationToken, ...user }) => user),
     skipped: uniqueEmails.filter((email) => existingEmailSet.has(email)),
   });
 }

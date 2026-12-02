@@ -1,4 +1,4 @@
-import { UnsafeUrlError, assertPublicUrl } from "../safe-fetch";
+import { UnsafeUrlError, assertPublicUrl, pinnedRequest, type PinnedResponse } from "../safe-fetch";
 import { decryptSecret } from "../secrets";
 import {
   type ToolHeader,
@@ -103,35 +103,6 @@ function headersFor(raw: unknown) {
   return headers;
 }
 
-async function readLimited(response: Response) {
-  const reader = response.body?.getReader();
-
-  if (!reader) {
-    return "";
-  }
-
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-
-    if (done) break;
-
-    total += value.byteLength;
-
-    if (total > MAX_RESPONSE_BYTES) {
-      await reader.cancel();
-      chunks.push(value.subarray(0, value.byteLength - (total - MAX_RESPONSE_BYTES)));
-      break;
-    }
-
-    chunks.push(value);
-  }
-
-  return Buffer.concat(chunks).toString("utf8");
-}
-
 /** Builds the request (shared by execution, dry runs and the admin "Test" button). */
 export function buildHttpRequest(tool: HttpToolConfig, values: ToolInputValues) {
   const method = (HTTP_METHODS as readonly string[]).includes(tool.httpMethod ?? "") ? (tool.httpMethod as string) : "GET";
@@ -170,18 +141,10 @@ export async function executeHttpTool(tool: HttpToolConfig, values: ToolInputVal
     };
   }
 
-  if (!allowPrivateTargets()) {
-    try {
-      await assertPublicUrl(request.url);
-    } catch {
-      return { ok: false, status: null, error: "The tool URL points to a private address and was blocked." };
-    }
-  }
-
-  let response: Response;
+  let response: PinnedResponse;
 
   try {
-    response = await fetch(request.url, {
+    response = await pinnedRequest(request.url, {
       method: request.method,
       headers: {
         Accept: "application/json",
@@ -190,15 +153,20 @@ export async function executeHttpTool(tool: HttpToolConfig, values: ToolInputVal
         ...headersFor(tool.httpHeaders),
       },
       body: request.body,
-      redirect: "manual",
-      signal: AbortSignal.timeout(Math.min(MAX_TIMEOUT_MS, Math.max(1000, tool.httpTimeoutMs))),
+      timeoutMs: Math.min(MAX_TIMEOUT_MS, Math.max(1000, tool.httpTimeoutMs)),
+      maxBytes: MAX_RESPONSE_BYTES,
+      allowPrivate: allowPrivateTargets(),
     });
   } catch (error) {
+    if (error instanceof UnsafeUrlError) {
+      return { ok: false, status: null, error: "The tool URL points to a private address and was blocked." };
+    }
+
     const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     return { ok: false, status: null, error: timedOut ? "The system did not answer in time." : "The system could not be reached." };
   }
 
-  const raw = await readLimited(response);
+  const raw = response.body.toString("utf8");
   let data: unknown = raw;
 
   try {

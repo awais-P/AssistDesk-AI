@@ -14,7 +14,7 @@ export default async function DashboardLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getCurrentSession();
+  const session = await getCurrentSession({ allowUnverified: true });
 
   if (!session) {
     redirect("/login");

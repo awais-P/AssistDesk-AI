@@ -3,7 +3,7 @@ import { auditUser } from "@/src/lib/audit";
 import { AUTH_COOKIE_NAME, clearCurrentSession, getCurrentSession, sessionCookieOptions } from "@/src/lib/auth";
 
 export async function POST(request: Request) {
-  const current = await getCurrentSession();
+  const current = await getCurrentSession({ allowUnverified: true });
 
   if (current) {
     await auditUser(current.user, { action: "auth.logout", category: "auth", summary: `${current.user.fullName} signed out`, request });

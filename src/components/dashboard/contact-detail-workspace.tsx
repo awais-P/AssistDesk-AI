@@ -460,7 +460,7 @@ export function ContactDetailWorkspace({
                   conversation ends.
                 </p>
               </div>
-              {!isEditingMemory ? (
+              {canErase && !isEditingMemory ? (
                 <div className="flex shrink-0 gap-2">
                   <button
                     type="button"

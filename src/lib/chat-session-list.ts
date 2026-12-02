@@ -1,6 +1,7 @@
 import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "./prisma";
 import { getIdleTimeoutMinutes, getSessionExpiresAt } from "./session-lifecycle";
+import { signUploadUrl } from "./uploads";
 
 /**
  * Chat session list for the dashboard (Module 5 FE-4 session history). Shared by
@@ -32,7 +33,7 @@ export function readAttachments(value: unknown): ChatAttachmentItem[] {
 
     return [
       {
-        url: attachment.url,
+        url: signUploadUrl(attachment.url),
         name: typeof attachment.name === "string" ? attachment.name : "Attachment",
         mimeType: typeof attachment.mimeType === "string" ? attachment.mimeType : "",
         size: typeof attachment.size === "number" ? attachment.size : null,

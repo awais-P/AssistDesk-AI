@@ -1,6 +1,6 @@
 # AssistDesk: Remaining Work
 
-> **Updated:** 21 Nov 2026 · **Overall progress:** ≈ 87% (equal weight of the 11 modules)
+> **Updated:** 2 Dec 2026 · **Overall progress:** ≈ 90% (equal weight of the 11 modules)
 > This file lists **only what is still open**. Everything finished is in [CHANGELOG.md](CHANGELOG.md) (newest first) and the evidence is in [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md).
 
 ---
@@ -18,7 +18,7 @@
   - unit: `npm test`;
   - integration (needs a throwaway database): `npm run test:integration`;
   - browser: `npm run demo`, then `npm run test:ui`.
-- **Test IDs:** the next free IDs are **UT-74** (unit) and **IT-36** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
+- **Test IDs:** the next free IDs are **UT-75** (unit) and **IT-36** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
 - **Git:**
   - work on your own branch and push only when asked;
   - `main` gets one squashed commit without the project docs.
@@ -77,7 +77,7 @@
    - a lead and its webhook;
    - billing, an API key and a connector;
    - analytics.
-4. **Security fixes** *(S–M)*: see §5.1. Do SEC-21, SEC-17 and SEC-32 first (small), then the shared DNS-rebinding fix (SEC-28/33/34).
+4. **Security & CSP follow-up** *(S–M)*: see §5.1 (CSP `script-src` and remaining route body field checks).
 5. **Rotate the keys that were pasted into chat** *(S)*: the Groq key, the Deepgram key, the WhatsApp token and the Meta App Secret. Create new ones, update `.env` and Railway, and delete the old ones.
 6. **Documentation fixes** *(S)*: see §5.4.
 7. **Live third-party runs** ⚠️ *(S each, once the accounts exist)*: see §3. Each one only needs to run once, with the result written into the module doc.
@@ -109,18 +109,11 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 - **FR-3.6** *(S)*: the training step in the setup wizard can be skipped; the SRS says it is required.
 - **FR-2/4** *(S)*: the inbox-prefix availability check runs on click. Make it live while typing (debounced).
 - **FR-8.1** *(S)*: editing an agent opens a full page, not a side drawer. Build the drawer, or record the deviation in the module doc.
-- **FR-14.8** *(S)*: the limit field can't be left empty for "unlimited" (range 1–1000).
 - **FR-17.x widget** *(M)*:
   - the header dot follows the AI, not whether a person is online;
   - no read receipts;
   - AI and human message bubbles look the same.
 - **Agent delete** *(S)*: it is a hard delete (audit-logged); the SDS describes a soft delete. Change it or document it.
-- **BUG-19** *(S)*:
-  - typing an agent name in the setup wizard overwrites a custom system prompt;
-  - retrying a partly failed URL save re-submits the URLs already saved.
-- **BUG-25** *(S)*: a message with only an attachment is answered using the file name as the question.
-- **AI-07** *(S)*: the ticket "AI priority" is a regex, and a bare `down` matches "download". Use word boundaries.
-- **UI-24** *(S)*: domain and URL chips in the setup wizard can't be removed.
 
 ### M2: Agentic tools (≈ 94%)
 - **Confirm button in the widget** *(M, SEC-35)*: confirmation of data-changing actions relies on understanding the customer's "yes"/"no". Add real Confirm and Cancel buttons.
@@ -145,9 +138,6 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 ### M5: Real-time context & sessions (≈ 88%)
 - **PER-3 / OPS-09, scale beyond one server** *(M)*: live updates, visitor presence and team presence are kept in one server's memory. Use Postgres LISTEN/NOTIFY or Redis before running more than one Railway instance.
 - **SEC-31** *(M)*: a typed email or phone links a visitor to an existing customer without verification (their memory is redacted). Add an email code (OTP) before linking.
-- **SEC-32** *(S)*: any role can edit a customer's AI memory (the PATCH route has no role check).
-- **FE-5** *(S)*: the EMAIL and VOICE expiry policies in `session-lifecycle.ts` are defined but not applied. Use them or remove them.
-- **Unauthorised widget origin** *(S)*: a widget request from a domain that isn't allowed gets a 403 but isn't written to the audit log (`chatbot-widget.ts`, `widget/[widgetId]/page.tsx`).
 - **UI-39** *(S)*: the Contacts list stops at 100 and fills with "Anonymous visitor". Add paging and a "hide anonymous" filter.
 
 ### M6: LLM management & fast inference (≈ 80%)
@@ -160,27 +150,18 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
   Record the new measurement in the module doc.
 - **FE-3, optional** *(M)*: use the 👍/👎 feedback automatically, e.g. prefer the better-rated model or flag weak answers for review.
 
-### M7: User dashboard (≈ 92%)
+### M7: User dashboard (≈ 94%)
 - **FR-15.1** *(S)*: no "you have unsaved changes" prompt on any form (`beforeunload` and a route-leave guard).
 - **FR-6.8** *(S)*: "System Bot" entries are shown inside the conversation thread; move them out or style them as events.
 - **FR-5.4** *(S)*: no separate advanced-filter panel on Tickets.
 - **Profile avatar** *(S)*: users can't upload their own avatar.
-- **BUG-26** *(S)*:
-  - agents see ticket Delete buttons (the server refuses the delete);
-  - creating and renaming tags has no role check.
-- **BUG-27** *(S)*: deleting every prompt template brings the 3 default ones back.
-- **UI-32** *(S)*: Inboxes and Agents say "No … match the current search" when nothing exists yet.
-- **UI-37** *(S)*: `workspace-resource-overview.tsx` and `dashboard-placeholder-page.tsx` are dead code; delete them.
 
-### M8: Lead generation (≈ 90%)
+### M8: Lead generation (≈ 92%)
 - **USE-2** *(S)*: the lead form validates only after submit, not while the visitor types.
 - **UI-41** *(S)*:
   - the status counts ignore the filters;
   - there is no chatbot filter in the UI (the API has one);
   - CSV export stops at 5,000 rows.
-- **DATA-10** *(S)*:
-  - "Forget this customer" deletes leads without sending `lead.deleted` webhooks;
-  - old webhook delivery records are never purged.
 
 ### M9: Support escalation (≈ 93%)
 - **Skill-based routing, optional** *(M)*: round-robin exists. Routing by topic or skill (e.g. billing questions go to the billing team) is not built.
@@ -205,39 +186,16 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 ## 5. Cross-cutting work
 
 ### 5.1 Security
-- **SEC-21** *(S–M)*:
-  - a login session is issued before the email is verified;
-  - `/setup` and the APIs don't check verification;
-  - the sign-up rate limit trusts the `X-Forwarded-For` header.
-- **SEC-17** *(S)*:
-  - a changed profile email is not verified again;
-  - invited users are marked verified without clicking a link.
-- **SEC-28 / 33 / 34, DNS rebinding** *(M, one shared fix)*: the SSRF guard, webhooks and HTTP tools check DNS and then fetch separately. Pin the resolved IP with a custom dispatcher.
-- **SEC-29** *(M)*: uploaded files are public to anyone with the URL. Use signed or expiring links for chat attachments.
-- **SEC-14** *(S–M)*: security headers are in place except a `script-src` Content Security Policy.
-- **BUG-14** *(S)*: creating a duplicate inbox at the same moment, or bulk-creating users, gives a 500 instead of a 409 (no transaction).
-- **BUG-15** *(S–M)*:
-  - a few routes still call `request.json()` unguarded (`ai-agents/[id]/automations`, `settings`);
-  - many don't check the types of body fields.
-- **DATA-07** *(S)*: add a database index on `Integration.webhookSecret` (it is now the inbound lookup key).
+- **BUG-15** *(S)*: audit remaining API routes for stricter runtime body-field type checks (`ai-agents/[id]/automations`, `settings`, and `knowledge-sources` JSON parsing & types are now guarded).
 
 ### 5.2 Accessibility
-- **A11Y-02** *(S)*: labels aren't linked to their inputs in `setup-wizard.tsx`, `connectors-workspace.tsx`, `api-keys-workspace.tsx` and `roles-workspace.tsx`.
-- **A11Y-04** *(S)*: the agents drawer can still be focused with the keyboard when it is closed (add `inert`).
-- **A11Y-06** *(S, one theme token)*: grey `text-slate-500` text on black is below the WCAG AA contrast ratio.
 - **UI-23** *(S)*: no validation while typing on login, the setup wizard, domain fields and the colour field.
 
 ### 5.3 Operations and tooling
 - **OPS-03** *(S)*: `@stripe/stripe-js` and `@deepgram/sdk` are installed but unused (Stripe uses its hosted checkout; Deepgram is called directly). Remove them or note why they stay.
-- **OPS-05** *(S)*: `AGENTS.md` says to read Next.js docs in `node_modules/next/dist/docs`, but that folder doesn't exist in the installed Next.js 15.5. Correct or remove the note.
 - **OPS-10** *(S)*: the end-to-end and demo scripts still run on PGlite with retries. Point them at a real local Postgres for stable runs.
 
 ### 5.4 Documentation
-- **ROADMAP.md** *(S)*: it is still titled "Roadmap to 60%". Add a final-phase section that points to this file.
-- **VERIFICATION_REPORT.md** *(S)*:
-  - re-score M7 (the API Keys page is real) and M8 (API access exists);
-  - mark refused tool requests (M2 SEC-2) as logged;
-  - update §5.2 after the Priority-1 fixes.
 - **Module docs** *(S)*: check that each `M…` doc's "Limitations" section matches this file.
 
 ---

@@ -18,6 +18,53 @@ Entry template:
 
 ---
 
+## 2026-12-02 — Remaining backlog sweep (SEC-14, M5 origin audit & timeouts, DATA-10, AI-07, FR-14.8, BUG-19/25/26/27, UI-24/32/37, A11Y-02/04/06, OPS-05, Docs)
+**Module:** M1, M5, M7, M8 & Cross-cutting Security/Accessibility/Docs   **Author:** Ahmed Mujtaba
+**Files:**
+- `next.config.ts`, `src/lib/chatbot-widget.ts`, `app/widget/[widgetId]/page.tsx`
+- `app/api/contacts/[id]/route.ts`, `src/lib/webhooks.ts`, `src/lib/background-jobs.ts`
+- `src/lib/ticket-workflow.ts`, `src/lib/llm-runtime.ts`, `src/lib/conversation-runtime.ts`, `app/api/widget/[widgetId]/messages/route.ts`
+- `prisma/schema.prisma`, `prisma/migrations/20261202120000_nullable_max_ai_messages_and_prompts_seeded/migration.sql`
+- `app/api/chatbots/route.ts`, `src/lib/widget-conversation.ts`, `src/components/dashboard/chatbot-configuration-workspace.tsx`, `src/components/dashboard/chatbots-workspace.tsx`
+- `app/api/tags/route.ts`, `app/dashboard/tickets/page.tsx`, `src/components/dashboard/tickets-client.tsx`
+- `app/api/prompts/route.ts`, `app/api/prompts/[id]/route.ts`, `app/dashboard/prompts/page.tsx`
+- `src/components/dashboard/agents-workspace.tsx`, `src/components/dashboard/inboxes-workspace.tsx`, deleted `src/components/dashboard/workspace-resource-overview.tsx`
+- `src/components/setup/setup-wizard.tsx`, `src/components/dashboard/api-keys-workspace.tsx`, `src/components/dashboard/roles-workspace.tsx`, `src/components/dashboard/connectors-workspace.tsx`
+- `app/globals.css`, `app/invoice/[token]/page.tsx`, `src/components/widget/chatbot-widget-client.tsx`, `src/components/widget/voice-call-panel.tsx`
+- `AGENTS.md`, `ROADMAP.md`, `VERIFICATION_REPORT.md`, `REMAINING_WORK.md`, `CHANGELOG.md`
+- tests `tests/unit/remaining-fixes.test.ts` (`UT-75.01`–`UT-75.10`)
+**Fixed:**
+- **SEC-14 & M5 widget origin audit:** Added `script-src 'self' 'unsafe-inline'` (with `'unsafe-eval'` outside production) to `appHeaders` and `widgetHeaders` CSP in `next.config.ts`; logged disallowed widget API/iframe origins via `recordAudit` (`widget.origin_denied`, category `access`, outcome `DENIED`).
+- **DATA-10:** Contact erasure (`DELETE /api/contacts/[id]`) now reads erased leads inside the transaction and emits `lead.deleted` webhook events; added `purgeOldDeliveries({ olderThanDays: 30 })` to `src/lib/webhooks.ts` and wired it into `runBackgroundJobs()`.
+- **AI-07 & BUG-25:** Added `\b` word boundaries to ticket priority and tag regexes in `src/lib/ticket-workflow.ts`; stripped synthetic `[Customer attached: ...]` notes from KB retrieval queries and short-circuits attachment-only turns cleanly in `src/lib/llm-runtime.ts` / `conversation-runtime.ts`.
+- **FR-14.8:** Made `Chatbot.maxAiMessages` nullable (`Int?`) so leaving the field empty sets unlimited AI replies (`null`); guarded widget reply checks against `null`.
+- **BUG-26, BUG-27, UI-32, UI-37:** Added `MANAGER` role enforcement to `POST /api/tags`; hid row and bulk Delete ticket actions in the UI below Manager; added `WorkspaceSetting.promptsSeeded` so deleting all prompt templates never re-seeds defaults; added empty-workspace vs empty-search messaging on Agents and Inboxes; removed dead `workspace-resource-overview.tsx`.
+- **BUG-19, UI-24 & A11Y-02/04/06:** Preserved custom system prompts on Agent Name changes and removed saved URLs incrementally in `setup-wizard.tsx`; added remove buttons to URL/domain chips; linked labels with `htmlFor`/`id` across `setup-wizard.tsx`, `api-keys-workspace.tsx`, `roles-workspace.tsx`, and `connectors-workspace.tsx`; added `inert` + `aria-hidden` to closed Agents drawer; raised dark `--color-slate-500` theme token to `#94a3b8` and light-surface labels to `text-slate-600` for WCAG AA contrast.
+- **OPS-05 & Docs:** Updated `AGENTS.md` Next.js 15 docs pointer, added final-phase section to `ROADMAP.md`, synced `VERIFICATION_REPORT.md` M5/M7/M8/M2/§5.2 statuses, and removed completed entries from `REMAINING_WORK.md`.
+
+---
+
+## 2026-12-01 — High-priority security & validation fixes (SEC-21, SEC-17, SEC-32, SEC-28/33/34, SEC-29, BUG-14, BUG-15, DATA-07)
+**Module:** Cross-cutting Security & M1/M2/M5/M8   **Author:** Ahmed Mujtaba
+**Files:**
+- `src/lib/auth.ts`, `src/lib/rate-limit.ts`, `app/api/auth/signup/route.ts`, `app/api/auth/verify/route.ts`, `app/api/auth/logout/route.ts`, `app/signup/page.tsx`, `app/setup/page.tsx`, `app/dashboard/layout.tsx`
+- `app/api/profile/route.ts`, `src/components/dashboard/profile-form.tsx`, `app/api/users/route.ts`
+- `app/api/contacts/[id]/route.ts`, `src/components/dashboard/contact-detail-workspace.tsx`
+- `src/lib/safe-fetch.ts`, `src/lib/webhooks.ts`, `src/lib/tools/http-tool.ts`
+- `src/lib/uploads.ts`, `app/api/uploads/[folder]/[file]/route.ts`, `src/lib/chat-session-list.ts`, `src/lib/widget-conversation.ts`, `src/lib/integrations/channel-outbound.ts`
+- `app/api/ai-agents/[id]/automations/route.ts`, `app/api/settings/route.ts`, `app/api/knowledge-sources/route.ts`, `app/api/knowledge-sources/[id]/route.ts`, `app/api/inboxes/route.ts`
+- `prisma/schema.prisma`, `prisma/migrations/20261201120000_integration_webhook_secret_index/migration.sql`
+- tests `tests/unit/security-p1-fixes.test.ts` (`UT-74`), updated `UT-55.13`, `UT-69.02`, `IT-15.01`, `IT-32.01`, `IT-32.03`, `UI-AUTH-04`
+**Fixed:**
+- **SEC-21:** Signup no longer issues a session cookie prior to email verification; `getCurrentSession()` rejects unverified users across APIs unless `{ allowUnverified: true }` is passed for layout/setup/logout redirects; `/setup` enforces verification; `/api/auth/verify` routes verified accounts dynamically to `/setup` or `/dashboard`; `getRequestIp` validates IPs, resolves the rightmost untrusted proxy hop in `X-Forwarded-For`, and respects `ASSISTDESK_TRUST_PROXY=false`.
+- **SEC-17:** Changing an account's email in Profile resets `isEmailVerified` to `false`, revokes active sessions, and sends a verification email; invited users created via `/api/users` start unverified (`isEmailVerified: false`) and receive a verification link.
+- **SEC-32:** `PATCH /api/contacts/[id]` enforces `requireRole(session.user, "MANAGER")` when modifying customer AI memory (`body.memory !== undefined`), and the UI hides AI memory edit/clear actions below Manager.
+- **SEC-28 / SEC-33 / SEC-34:** Added `resolvePublicAddress`, `createPinnedLookup`, and `pinnedRequest` in `src/lib/safe-fetch.ts` using Node `http`/`https` custom DNS `lookup` pinning; updated `safeFetch`, `webhooks.ts`, and `tools/http-tool.ts` to share DNS-rebinding protection.
+- **SEC-29:** Added HMAC-SHA256 signed expiring links (`signUploadUrl`, `verifySignedUploadUrl`) for `/api/uploads/attachments/*` with `403` rejection on missing/invalid/expired signatures and `Cache-Control: private, no-store`; re-signs local attachment URLs when serializing widget/dashboard messages and channel outbound links.
+- **BUG-14 / BUG-15 / DATA-07:** Wrapped `/api/inboxes` and `/api/users` writes in `prisma.$transaction` with `P2002` mapped to `409 Conflict`; added guarded JSON object/type validation to `/api/ai-agents/[id]/automations`, `/api/settings`, and `/api/knowledge-sources`; added `@@index([webhookSecret])` on `Integration`.
+
+---
+
 ## 2026-11-21 — Zustand and TanStack Query on the knowledge base list (SRS CON-2)
 **Module:** M10 / SRS CON-2   **Author:** Claude (with Muhammad Awais)
 **Files:** new `src/components/providers/query-provider.tsx`, `src/lib/stores/knowledge-list-store.ts`; changed `app/dashboard/layout.tsx`, `src/components/dashboard/knowledge-base-client.tsx`; tests `tests/unit/knowledge-list-store.test.ts` (UT-73), `tests/ui/knowledge-base.spec.ts` (UI-KB-08)

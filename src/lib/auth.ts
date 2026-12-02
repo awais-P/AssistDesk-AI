@@ -319,7 +319,7 @@ export function sessionCookieOptions(expires: Date) {
   };
 }
 
-export const getCurrentSession = cache(async function getCurrentSession() {
+const loadCurrentSession = cache(async function loadCurrentSession() {
   const cookieStore = await cookies();
   const token = cookieStore.get(AUTH_COOKIE_NAME)?.value;
 
@@ -350,6 +350,25 @@ export const getCurrentSession = cache(async function getCurrentSession() {
 
   return session;
 });
+
+/**
+ * Returns the active session. Unverified accounts are rejected by default (SEC-21)
+ * so every API route denies access until the email confirmation link is clicked;
+ * layout/setup pages can pass `{ allowUnverified: true }` to redirect to `/verify-email`.
+ */
+export async function getCurrentSession({ allowUnverified = false } = {}) {
+  const session = await loadCurrentSession();
+
+  if (!session) {
+    return null;
+  }
+
+  if (!allowUnverified && !session.user.isEmailVerified && !session.user.emailVerified) {
+    return null;
+  }
+
+  return session;
+}
 
 export async function clearCurrentSession() {
   const cookieStore = await cookies();

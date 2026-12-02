@@ -29,17 +29,16 @@ describe("UT-69 Chats: customer presence and agent attachments (FR-6.2, FR-6.6)"
     expect(onlineVisitorSessions("ws-1", now)).toEqual([]);
   });
 
-  it("UT-69.02 WhatsApp and Slack customers get a team member's files as links under the text", () => {
+  it("UT-69.02 WhatsApp and Slack customers get a team member's files as signed links under the text", () => {
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://assistdesk.example.com");
 
     expect(withAttachmentLinks("Here is your invoice.", [])).toBe("Here is your invoice.");
-    expect(
-      withAttachmentLinks("Here is your invoice.", [
-        { url: "/api/uploads/attachments/0123456789abcdef0123456789abcdef.pdf", name: "invoice.pdf" },
-        { url: "https://res.cloudinary.com/demo/image/upload/label.png", name: "label.png" },
-      ]),
-    ).toBe(
-      "Here is your invoice.\n📎 invoice.pdf: https://assistdesk.example.com/api/uploads/attachments/0123456789abcdef0123456789abcdef.pdf\n📎 label.png: https://res.cloudinary.com/demo/image/upload/label.png",
+    const output = withAttachmentLinks("Here is your invoice.", [
+      { url: "/api/uploads/attachments/0123456789abcdef0123456789abcdef.pdf", name: "invoice.pdf" },
+      { url: "https://res.cloudinary.com/demo/image/upload/label.png", name: "label.png" },
+    ]);
+    expect(output).toMatch(
+      /^Here is your invoice\.\n📎 invoice\.pdf: https:\/\/assistdesk\.example\.com\/api\/uploads\/attachments\/0123456789abcdef0123456789abcdef\.pdf\?exp=\d+&sig=[A-Za-z0-9_-]+\n📎 label\.png: https:\/\/res\.cloudinary\.com\/demo\/image\/upload\/label\.png$/,
     );
     expect(withAttachmentLinks("", [{ url: "/api/uploads/attachments/x.png", name: "photo.png" }])).toBe(
       "📎 photo.png: https://assistdesk.example.com/api/uploads/attachments/x.png",

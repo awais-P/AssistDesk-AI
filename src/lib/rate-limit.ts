@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
 import { signPayload } from "./secrets";
@@ -55,12 +56,49 @@ export function hashClientIp(ip: string) {
   return signPayload("client-ip", ip).slice(0, 32);
 }
 
+function validIp(value: string | null | undefined) {
+  const trimmed = value?.trim();
+  return trimmed && isIP(trimmed) !== 0 ? trimmed : null;
+}
+
+/**
+ * Resolves the client IP safely for rate limiting (SEC-21).
+ *
+ * - Set `ASSISTDESK_TRUST_PROXY=false` when the app is exposed directly without a reverse
+ *   proxy so client-supplied forwarding headers are ignored.
+ * - Behind a reverse proxy, `X-Forwarded-For` can be spoofed on the left (`spoofed, real`);
+ *   we read from the right using `TRUSTED_PROXY_HOPS` (default 1) and fall back to
+ *   single-value proxy headers (`cf-connecting-ip`, `fly-client-ip`, `x-real-ip`).
+ */
 export function getRequestIp(request: Request) {
-  return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    "local"
-  );
+  if (process.env.ASSISTDESK_TRUST_PROXY === "false") {
+    return "local";
+  }
+
+  const singleProxyIp =
+    validIp(request.headers.get("cf-connecting-ip")) ||
+    validIp(request.headers.get("fly-client-ip")) ||
+    validIp(request.headers.get("x-envoy-external-address"));
+
+  if (singleProxyIp) {
+    return singleProxyIp;
+  }
+
+  const forwardedFor = request.headers.get("x-forwarded-for");
+
+  if (forwardedFor) {
+    const parts = forwardedFor.split(",").map((part) => part.trim()).filter(Boolean);
+    const parsedHops = Number(process.env.TRUSTED_PROXY_HOPS || 1);
+    const trustedHops = Number.isFinite(parsedHops) && parsedHops >= 1 ? Math.floor(parsedHops) : 1;
+    const candidate = parts[Math.max(0, parts.length - trustedHops)];
+    const verified = validIp(candidate);
+
+    if (verified) {
+      return verified;
+    }
+  }
+
+  return validIp(request.headers.get("x-real-ip")) || "local";
 }
 
 type BucketRow = { count: number; windowStart: Date };

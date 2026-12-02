@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR, recordAudit } from "./audit";
 import { prisma } from "./prisma";
 import { isWorkspaceOnline } from "./presence";
 import { PREVIEW_HOST, WIDGET_TOKEN_HEADER, verifyWidgetToken } from "./widget-token";
@@ -95,6 +96,19 @@ export async function authorizeWidgetRequest(
   }
 
   if (!claims.isPreview && !isAllowedWidgetHost(claims.host, chatbot.allowedDomains)) {
+    await recordAudit({
+      workspaceId: chatbot.workspaceId,
+      actor: SYSTEM_ACTOR,
+      action: "widget.origin_denied",
+      category: "access",
+      outcome: "DENIED",
+      targetType: "chatbot",
+      targetId: chatbot.id,
+      summary: `Blocked widget API request for "${chatbot.name}" from disallowed domain "${claims.host}"`,
+      metadata: { host: claims.host, widgetId },
+      request,
+    });
+
     return {
       ok: false,
       status: 403,
@@ -154,7 +168,7 @@ export async function decideWidgetReply({
     where: { sessionId, sender: "AI" },
   });
 
-  if (aiReplyCount >= chatbot.maxAiMessages) {
+  if (chatbot.maxAiMessages !== null && aiReplyCount >= chatbot.maxAiMessages) {
     return { action: "SYSTEM", content: buildAiLimitReply(chatbot.maxAiMessages) };
   }
 
@@ -220,7 +234,7 @@ export async function isFallbackReplyDue(chatbot: WidgetChatbot, sessionId: stri
   const aiReplyCount = await prisma.chatMessage.count({ where: { sessionId, sender: "AI" } });
 
   return (
-    aiReplyCount < chatbot.maxAiMessages &&
+    (chatbot.maxAiMessages === null || aiReplyCount < chatbot.maxAiMessages) &&
     Date.now() - lastCustomerMessage.createdAt.getTime() >= chatbot.fallbackDelaySeconds * 1000
   );
 }

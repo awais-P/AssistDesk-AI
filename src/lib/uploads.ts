@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { safeEqual, signPayload } from "./secrets";
 
 export type StoredUpload = {
   url: string;
@@ -11,6 +12,7 @@ export type StoredUpload = {
 
 const LOCAL_UPLOAD_ROOT = path.join(process.cwd(), "storage", "uploads");
 export const LOCAL_UPLOAD_URL_PREFIX = "/api/uploads/";
+export const ATTACHMENT_URL_TTL_SECONDS = 24 * 60 * 60;
 
 const extensionByMime: Record<string, string> = {
   "image/png": "png",
@@ -29,6 +31,50 @@ export function mimeTypeForStoredFile(fileName: string) {
   const extension = fileName.split(".").pop()?.toLowerCase();
   const match = Object.entries(extensionByMime).find(([, value]) => value === extension);
   return match?.[0] ?? "application/octet-stream";
+}
+
+/**
+ * Signs local chat attachment URLs with an HMAC and expiration timestamp (SEC-29)
+ * so stored attachments are never publicly readable without a valid token.
+ */
+export function signUploadUrl(rawUrl: string, ttlSeconds = ATTACHMENT_URL_TTL_SECONDS) {
+  const match = rawUrl.match(/^(\/api\/uploads\/attachments\/([a-f0-9]{32}\.[a-z]{3,4}))(?:\?.*)?$/);
+
+  if (!match) {
+    return rawUrl;
+  }
+
+  const [, basePath, fileName] = match;
+  const exp = Math.floor(Date.now() / 1000) + Math.max(60, Math.floor(ttlSeconds));
+  const sig = signPayload("upload-access", `attachments/${fileName}:${exp}`);
+
+  return `${basePath}?exp=${exp}&sig=${sig}`;
+}
+
+export function verifySignedUploadUrl(folder: string, fileName: string, searchParams: URLSearchParams) {
+  if (folder !== "attachments") {
+    return true;
+  }
+
+  if (!/^[a-f0-9]{32}\.[a-z]{3,4}$/.test(fileName)) {
+    return false;
+  }
+
+  const expRaw = searchParams.get("exp");
+  const sig = searchParams.get("sig");
+
+  if (!expRaw || !sig || !/^\d+$/.test(expRaw)) {
+    return false;
+  }
+
+  const exp = Number(expRaw);
+
+  if (!Number.isSafeInteger(exp) || exp < Math.floor(Date.now() / 1000)) {
+    return false;
+  }
+
+  const expected = signPayload("upload-access", `attachments/${fileName}:${exp}`);
+  return safeEqual(sig, expected);
 }
 
 function cloudinaryConfig() {
@@ -110,8 +156,10 @@ export async function storeUpload({
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, fileName), Buffer.from(await file.arrayBuffer()));
 
+  const basePath = `${LOCAL_UPLOAD_URL_PREFIX}${folder}/${fileName}`;
+
   return {
-    url: `${LOCAL_UPLOAD_URL_PREFIX}${folder}/${fileName}`,
+    url: folder === "attachments" ? signUploadUrl(basePath) : basePath,
     name,
     mimeType: file.type,
     size: file.size,
@@ -130,10 +178,25 @@ export async function readLocalUpload(folder: string, fileName: string) {
   }
 }
 
-/** Only URLs produced by storeUpload are accepted on messages and chatbot avatars. */
+/** Only URLs produced by storeUpload (and properly signed for attachments) are accepted. */
 export function isTrustedUploadUrl(url: string) {
   if (url.startsWith(LOCAL_UPLOAD_URL_PREFIX)) {
-    return /^\/api\/uploads\/(avatars|attachments)\/[a-f0-9]{32}\.[a-z]{3,4}$/.test(url);
+    if (/^\/api\/uploads\/avatars\/[a-f0-9]{32}\.[a-z]{3,4}$/.test(url)) {
+      return true;
+    }
+
+    try {
+      const parsed = new URL(url, "http://localhost");
+      const match = parsed.pathname.match(/^\/api\/uploads\/attachments\/([a-f0-9]{32}\.[a-z]{3,4})$/);
+
+      if (!match) {
+        return false;
+      }
+
+      return verifySignedUploadUrl("attachments", match[1], parsed.searchParams);
+    } catch {
+      return false;
+    }
   }
 
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();

@@ -54,6 +54,7 @@ type TicketsClientProps = {
   currentUser: {
     id: string;
     fullName: string;
+    canDeleteTickets?: boolean;
   };
 };
 
@@ -332,6 +333,7 @@ function TicketActionMenu({
   ticket,
   users,
   isBusy,
+  canDelete,
   onCopyId,
   onViewDetails,
   onAssignToMe,
@@ -343,6 +345,7 @@ function TicketActionMenu({
   ticket: TicketItem;
   users: TicketsClientProps["users"];
   isBusy: boolean;
+  canDelete: boolean;
   onCopyId: () => void;
   onViewDetails: () => void;
   onAssignToMe: () => void;
@@ -419,14 +422,16 @@ function TicketActionMenu({
           </select>
         </div>
 
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={onDeleteTicket}
-          className="flex w-full items-center rounded-lg px-3 py-2 text-left text-sm text-red-300 transition hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          Delete Ticket
-        </button>
+        {canDelete ? (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onDeleteTicket}
+            className="flex w-full items-center rounded-lg px-3 py-2 text-left text-sm text-red-300 transition hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Delete Ticket
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -828,6 +833,7 @@ export function TicketsClient({
             ticket={ticket}
             users={users}
             isBusy={isBusy}
+            canDelete={Boolean(currentUser.canDeleteTickets)}
             onCopyId={() => void handleCopyId(ticket)}
             onViewDetails={() => router.push(`/dashboard/tickets/${ticket.id}`)}
             onAssignToMe={() =>
@@ -1093,14 +1099,16 @@ export function TicketsClient({
               onChoose={(value) => void runBulkAction("tag", value)}
             />
           ) : null}
-          <button
-            type="button"
-            disabled={isBulkPending}
-            onClick={() => void runBulkAction("delete")}
-            className="inline-flex h-9 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 px-3.5 text-sm font-medium text-red-200 transition hover:bg-red-500/15 disabled:opacity-60"
-          >
-            Delete
-          </button>
+          {currentUser.canDeleteTickets ? (
+            <button
+              type="button"
+              disabled={isBulkPending}
+              onClick={() => void runBulkAction("delete")}
+              className="inline-flex h-9 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 px-3.5 text-sm font-medium text-red-200 transition hover:bg-red-500/15 disabled:opacity-60"
+            >
+              Delete
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={isBulkPending}

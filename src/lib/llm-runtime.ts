@@ -92,19 +92,37 @@ export function getAppUrl() {
 }
 
 /**
+ * Removes synthetic attachment notes (`[Customer attached: ...]`) before counting
+ * words or searching the knowledge base so attachment filenames aren't treated as queries (BUG-25).
+ */
+export function stripAttachmentNotes(text: string) {
+  return text.replace(/\n?\[Customer attached:[^\]]*\]/g, "").trim();
+}
+
+/**
  * Follow-ups like "and the second one?" carry no searchable words, so short
  * questions are searched together with the customer's previous message (FE-3).
  */
 export function buildRetrievalQuery(question: string, history: ConversationTurn[]) {
-  const words = question.trim().split(/\s+/).filter(Boolean).length;
-  const previousQuestion = [...history].reverse().find((turn) => turn.role === "user")?.content;
+  const cleanQuestion = stripAttachmentNotes(question);
+
+  if (!cleanQuestion) {
+    return "";
+  }
+
+  const words = cleanQuestion.split(/\s+/).filter(Boolean).length;
+  const previousTurn = [...history].reverse().find((turn) => turn.role === "user")?.content;
+  const cleanPrevious = previousTurn ? stripAttachmentNotes(previousTurn) : "";
 
   // A short follow-up ("and for gifts?") is searched together with the previous question;
   // a greeting is not a follow-up.
-  return words > 0 && words < 8 && previousQuestion && !isGreetingOnly(question)
-    ? `${previousQuestion.slice(0, 400)}\n${question}`
-    : question;
+  return words > 0 && words < 8 && cleanPrevious && !isGreetingOnly(cleanQuestion)
+    ? `${cleanPrevious.slice(0, 400)}\n${cleanQuestion}`
+    : cleanQuestion;
 }
+
+const ATTACHMENT_ONLY_REPLY =
+  "Thanks for sharing that! Could you let me know how I can help you with this attachment?";
 
 export async function buildPrompt({
   agent,
@@ -121,11 +139,21 @@ export async function buildPrompt({
   channel: ReplyChannel;
   memory?: ConversationMemory;
 }) {
-  const grounded = await generateGroundedAgentReply({
-    question: buildRetrievalQuery(question, history),
-    confidenceThreshold: agent.confidenceThreshold,
-    sources,
-  });
+  const retrievalQuery = buildRetrievalQuery(question, history);
+  const attachmentOnly = !retrievalQuery;
+  const grounded = attachmentOnly
+    ? {
+        reply: ATTACHMENT_ONLY_REPLY,
+        confidence: 1,
+        matches: [],
+        tokens: estimateTokenUsage(question, ATTACHMENT_ONLY_REPLY),
+        usedSourceIds: [] as string[],
+      }
+    : await generateGroundedAgentReply({
+        question: retrievalQuery,
+        confidenceThreshold: agent.confidenceThreshold,
+        sources,
+      });
   // Only passages that meet the agent's confidence threshold may ground the answer
   // (SRS FR-8.5 "minimum similarity score required before the AI responds").
   const confidentMatches = grounded.matches.filter(
@@ -161,7 +189,9 @@ export async function buildPrompt({
     .filter((turn) => turn.content.trim())
     .slice(-MAX_HISTORY_TURNS);
 
-  const finalUserTurn = `<knowledge>\n${knowledgeBlock}\n</knowledge>\n\n<customer_message>\n${question}\n</customer_message>\n\nAnswer the customer. Facts about the company (policies, prices, products, procedures) must come only from the knowledge above. Details the customer has told you in this conversation (for example their order number or problem) you may use and repeat back to them. For greetings or small talk, reply briefly and ask how you can help. If the knowledge does not contain the answer, say you don't have that information and offer to connect them with the team. Never invent policies, prices, order statuses or delivery dates.`;
+  const finalUserTurn = attachmentOnly
+    ? `<customer_message>\n${question}\n</customer_message>\n\nThe customer sent only an attachment without typing a question. Briefly acknowledge the attachment and ask how you can help them with it. Never invent facts, policies, prices or details you cannot see.`
+    : `<knowledge>\n${knowledgeBlock}\n</knowledge>\n\n<customer_message>\n${question}\n</customer_message>\n\nAnswer the customer. Facts about the company (policies, prices, products, procedures) must come only from the knowledge above. Details the customer has told you in this conversation (for example their order number or problem) you may use and repeat back to them. For greetings or small talk, reply briefly and ask how you can help. If the knowledge does not contain the answer, say you don't have that information and offer to connect them with the team. Never invent policies, prices, order statuses or delivery dates.`;
 
   const prompt: ChatPrompt = {
     system,

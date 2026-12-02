@@ -5,6 +5,20 @@ import {
   sessionCookieOptions,
   verifyEmailToken,
 } from "@/src/lib/auth";
+import { getWorkspaceSetupRedirect, getWorkspaceSetupState } from "@/src/lib/setup";
+
+async function resolvePostVerifyRedirect(workspaceId: string | undefined) {
+  if (!workspaceId) {
+    return "/setup";
+  }
+
+  try {
+    const setupState = await getWorkspaceSetupState(workspaceId);
+    return getWorkspaceSetupRedirect(setupState);
+  } catch {
+    return "/setup";
+  }
+}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -28,13 +42,14 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: result.error, expired: result.expired }, { status: 400 });
   }
 
+  const redirectTo = await resolvePostVerifyRedirect(result.user.workspaceId);
   const session = await createSession(result.user.id);
   const response = acceptsHtml
-    ? NextResponse.redirect(new URL("/setup", request.url))
+    ? NextResponse.redirect(new URL(redirectTo, request.url))
     : NextResponse.json({
         success: true,
-        redirectTo: "/setup",
-        message: "Email verified successfully. You can now continue to onboarding.",
+        redirectTo,
+        message: "Email verified successfully. You can now continue.",
       });
 
   response.cookies.set(AUTH_COOKIE_NAME, session.token, sessionCookieOptions(session.expiresAt));
@@ -59,11 +74,12 @@ export async function POST(request: Request) {
     );
   }
 
+  const redirectTo = await resolvePostVerifyRedirect(result.user.workspaceId);
   const session = await createSession(result.user.id);
   const response = NextResponse.json({
     success: true,
-    redirectTo: "/setup",
-    message: "Email verified successfully. You can now continue to onboarding.",
+    redirectTo,
+    message: "Email verified successfully. You can now continue.",
   });
 
   response.cookies.set(AUTH_COOKIE_NAME, session.token, sessionCookieOptions(session.expiresAt));

@@ -152,16 +152,17 @@ export function ApiKeysWorkspace({ canManage, origin }: { canManage: boolean; or
 
       {creating ? (
         <form onSubmit={create} className="mt-6 max-w-3xl space-y-4 rounded-[22px] border border-white/10 bg-[#0a0a0a] p-5">
-          <label className="block text-sm font-semibold text-white">
+          <label htmlFor="api-key-name" className="block text-sm font-semibold text-white">
             Name
-            <input value={name} onChange={(event) => setName(event.target.value)} maxLength={60} placeholder="e.g. HubSpot sync" className={`${inputClass} mt-1.5 font-normal`} />
+            <input id="api-key-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={60} placeholder="e.g. HubSpot sync" className={`${inputClass} mt-1.5 font-normal`} />
           </label>
           <fieldset>
             <legend className="text-sm font-semibold text-white">Permissions</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {API_SCOPES.map((scope) => (
-                <label key={scope.key} className="flex items-start gap-2.5 text-sm text-slate-200">
+                <label key={scope.key} htmlFor={`api-scope-${scope.key}`} className="flex items-start gap-2.5 text-sm text-slate-200">
                   <input
+                    id={`api-scope-${scope.key}`}
                     type="checkbox"
                     checked={scopes.includes(scope.key)}
                     onChange={(event) => setScopes((current) => (event.target.checked ? [...current, scope.key] : current.filter((item) => item !== scope.key)))}
@@ -175,9 +176,9 @@ export function ApiKeysWorkspace({ canManage, origin }: { canManage: boolean; or
               ))}
             </div>
           </fieldset>
-          <label className="block text-sm font-semibold text-white">
+          <label htmlFor="api-key-expiry" className="block text-sm font-semibold text-white">
             Expires
-            <select value={expiry} onChange={(event) => setExpiry(event.target.value)} className={`${inputClass} mt-1.5 max-w-xs font-normal`}>
+            <select id="api-key-expiry" value={expiry} onChange={(event) => setExpiry(event.target.value)} className={`${inputClass} mt-1.5 max-w-xs font-normal`}>
               <option value="">Never</option>
               <option value="30">In 30 days</option>
               <option value="90">In 90 days</option>

@@ -172,6 +172,7 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
   const [systemPrompt, setSystemPrompt] = useState(
     initialAgent?.systemPrompt ?? buildAgentPrompt("Support Assistant"),
   );
+  const [promptTouched, setPromptTouched] = useState(Boolean(initialAgent?.systemPrompt));
   const [knowledgeMode, setKnowledgeMode] = useState<"URL" | "TEXT">(
     existingUrlSources.length > 0 ? "URL" : "TEXT",
   );
@@ -394,6 +395,11 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
             setIsSaving(false);
             return;
           }
+
+          setUrlEntries((current) => current.filter((item) => item !== url));
+          if (url === urlInput.trim()) {
+            setUrlInput("");
+          }
         }
 
         setSavedKnowledgeCountState((count) => count + urlsToSave.length);
@@ -532,10 +538,11 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
             {currentStep === 0 ? (
               <div className="space-y-4">
                 <div>
-                  <label className="mb-2 block text-sm font-medium text-slate-300">
+                  <label htmlFor="setup-inbox-name" className="mb-2 block text-sm font-medium text-slate-300">
                     Inbox Name
                   </label>
                   <input
+                    id="setup-inbox-name"
                     type="text"
                     value={inboxName}
                     onChange={(event) => setInboxName(event.target.value)}
@@ -545,11 +552,12 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-medium text-slate-300">
+                  <label htmlFor="setup-email-prefix" className="mb-2 block text-sm font-medium text-slate-300">
                     Email Address
                   </label>
                   <div className="grid gap-2 md:grid-cols-[1fr_auto_auto]">
                     <input
+                      id="setup-email-prefix"
                       type="text"
                       value={emailPrefix}
                       onChange={(event) => setEmailPrefix(event.target.value)}
@@ -573,10 +581,11 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-medium text-slate-300">
+                  <label htmlFor="setup-sender-email" className="mb-2 block text-sm font-medium text-slate-300">
                     Sender Email
                   </label>
                   <input
+                    id="setup-sender-email"
                     type="email"
                     value={senderEmail}
                     onChange={(event) => setSenderEmail(event.target.value)}
@@ -590,16 +599,19 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
             {currentStep === 1 ? (
               <div className="space-y-4">
                 <div>
-                  <label className="mb-2 block text-sm font-medium text-slate-300">
+                  <label htmlFor="setup-agent-name" className="mb-2 block text-sm font-medium text-slate-300">
                     Agent Name
                   </label>
                   <input
+                    id="setup-agent-name"
                     type="text"
                     value={agentName}
                     onChange={(event) => {
                       const nextName = event.target.value;
                       setAgentName(nextName);
-                      setSystemPrompt(buildAgentPrompt(nextName || "Support Assistant"));
+                      if (!promptTouched) {
+                        setSystemPrompt(buildAgentPrompt(nextName || "Support Assistant"));
+                      }
                     }}
                     placeholder="Support Assistant"
                     className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
@@ -617,7 +629,7 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
 
                 <div>
                   <div className="mb-2 flex items-center justify-between">
-                    <label className="block text-sm font-medium text-slate-300">
+                    <label htmlFor="setup-system-prompt" className="block text-sm font-medium text-slate-300">
                       System Prompt
                     </label>
                     <span className="text-xs text-slate-400">
@@ -625,9 +637,13 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                     </span>
                   </div>
                   <textarea
+                    id="setup-system-prompt"
                     rows={12}
                     value={systemPrompt}
-                    onChange={(event) => setSystemPrompt(event.target.value)}
+                    onChange={(event) => {
+                      setPromptTouched(true);
+                      setSystemPrompt(event.target.value);
+                    }}
                     className="min-h-[260px] md:min-h-[340px] w-full resize-y rounded-xl border border-white/10 bg-[#111111] p-4 text-sm leading-relaxed text-white outline-none transition focus:border-white focus:ring-1 focus:ring-white/20"
                     placeholder="Enter system prompt instructions for your AI agent..."
                   />
@@ -656,11 +672,12 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
 
                 {knowledgeMode === "URL" ? (
                   <div>
-                    <label className="mb-2 block text-sm font-medium text-slate-300">
+                    <label htmlFor="setup-url-input" className="mb-2 block text-sm font-medium text-slate-300">
                       Add Website URLs
                     </label>
                     <div className="grid gap-2 md:grid-cols-[1fr_auto]">
                       <input
+                        id="setup-url-input"
                         type="text"
                         value={urlInput}
                         onChange={(event) => setUrlInput(event.target.value)}
@@ -681,9 +698,19 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                         {urlEntries.map((url) => (
                           <span
                             key={url}
-                            className="rounded-full border border-white/10 bg-[#151515] px-3 py-1 text-xs text-slate-300"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#151515] px-3 py-1 text-xs text-slate-300"
                           >
-                            {url}
+                            <span>{url}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setUrlEntries((current) => current.filter((item) => item !== url))
+                              }
+                              aria-label={`Remove ${url}`}
+                              className="rounded-full px-1 text-slate-400 transition hover:text-white"
+                            >
+                              ×
+                            </button>
                           </span>
                         ))}
                       </div>
@@ -691,10 +718,11 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                   </div>
                 ) : (
                   <div>
-                    <label className="mb-2 block text-sm font-medium text-slate-300">
+                    <label htmlFor="setup-knowledge-text" className="mb-2 block text-sm font-medium text-slate-300">
                       Manual Knowledge Text
                     </label>
                     <textarea
+                      id="setup-knowledge-text"
                       value={knowledgeText}
                       onChange={(event) => setKnowledgeText(event.target.value)}
                       placeholder="Paste your FAQs, policies, pricing details, or product notes..."
@@ -719,10 +747,11 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
             {currentStep === 3 ? (
               <div className="space-y-4">
                 <div>
-                  <label className="mb-2 block text-sm font-medium text-slate-300">
+                  <label htmlFor="setup-chatbot-name" className="mb-2 block text-sm font-medium text-slate-300">
                     Chatbot Name
                   </label>
                   <input
+                    id="setup-chatbot-name"
                     type="text"
                     value={chatbotName}
                     onChange={(event) => setChatbotName(event.target.value)}
@@ -732,11 +761,12 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-medium text-slate-300">
+                  <label htmlFor="setup-domain-input" className="mb-2 block text-sm font-medium text-slate-300">
                     Allowed Domains
                   </label>
                   <div className="grid gap-2 md:grid-cols-[1fr_auto]">
                     <input
+                      id="setup-domain-input"
                       type="text"
                       value={domainInput}
                       onChange={(event) => setDomainInput(event.target.value)}
@@ -755,18 +785,28 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                     {allowedDomains.map((domain) => (
                       <span
                         key={domain}
-                        className="rounded-full border border-white/10 bg-[#151515] px-3 py-1 text-xs text-slate-300"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#151515] px-3 py-1 text-xs text-slate-300"
                       >
-                        {domain}
+                        <span>{domain}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAllowedDomains((current) => current.filter((item) => item !== domain))
+                          }
+                          aria-label={`Remove ${domain}`}
+                          className="rounded-full px-1 text-slate-400 transition hover:text-white"
+                        >
+                          ×
+                        </button>
                       </span>
                     ))}
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-3 block text-sm font-medium text-slate-300">
+                  <p className="mb-3 block text-sm font-medium text-slate-300">
                     Widget Color
-                  </label>
+                  </p>
                   <div className="flex flex-wrap gap-3">
                     {widgetColors.map((color) => {
                       const isSelected = primaryColor === color;

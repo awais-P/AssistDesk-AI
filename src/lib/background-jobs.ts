@@ -3,7 +3,7 @@ import { consumeRateLimit } from "./rate-limit";
 import { expireIdleSessions } from "./session-lifecycle";
 import { runTicketInactivityAutomations } from "./ticket-inactivity";
 import { expireStaleConfirmations } from "./tools/registry";
-import { processDueDeliveries } from "./webhooks";
+import { processDueDeliveries, purgeOldDeliveries } from "./webhooks";
 
 /**
  * The periodic jobs that used to run only when someone called `/api/cron/*` (OPS-13):
@@ -44,6 +44,7 @@ export async function runBackgroundJobs() {
   await step(results, "expiredConfirmations", () => expireStaleConfirmations());
   await step(results, "requeuedKnowledgeJobs", () => recoverStaleKnowledgeJobs(undefined, 20));
   await step(results, "webhookDeliveries", () => processDueDeliveries({ limit: 50 }));
+  await step(results, "purgedDeliveries", () => purgeOldDeliveries({ olderThanDays: 30 }));
   await step(results, "ticketFollowUps", async () => {
     const inactivity = await runTicketInactivityAutomations();
     results.ticketsClosed = inactivity.closed;

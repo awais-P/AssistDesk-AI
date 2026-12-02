@@ -1,10 +1,10 @@
-# AssistDesk — Roadmap to 60% Implementation
+# AssistDesk — Roadmap (60% Milestone to Final Phase)
 
 **Team:** Muhammad Awais (SP23-BSE-031) · Ahmad Mujtaba Shahid (SP23-BSE-003) · Supervisor: Amir Shabir Parre
-**Written:** 2026-09-28 · **Deadline:** **Thursday 15 Oct 2026** (17 days)
-**Companion files:** [NON_FUNCTIONAL_REQUIREMENTS.md](NON_FUNCTIONAL_REQUIREMENTS.md) (NFR specifications) · [VULNERABILITIES.md](VULNERABILITIES.md) (issue register) · [CHANGELOG.md](CHANGELOG.md) (work log, updated after each big chunk)
+**Written:** 2026-09-28 · **Updated:** 2026-12-02
+**Companion files:** [REMAINING_WORK.md](REMAINING_WORK.md) (open backlog) · [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md) (FR-level audit) · [CHANGELOG.md](CHANGELOG.md) (work log, updated after each big chunk)
 
-> **Final phase (16 Nov 2026):** M9, M11 and M3 are done; overall ≈ 79% verified. Everything still missing in M1–M11, in priority order: [REMAINING_WORK.md](REMAINING_WORK.md).
+> **Final phase (Dec 2026):** M1–M11 core features, security hardening (`SEC-14/17/21/28/29/32/33/34`), lifecycle/webhook cleanup (`DATA-07/10`), and accessibility fixes (`A11Y-02/04/06`) are implemented on `awais`. Any remaining lower-priority or integration-environment items are tracked in [REMAINING_WORK.md](REMAINING_WORK.md).
 
 ---
 
@@ -221,3 +221,9 @@ Use **TanStack Query** for the Chats page polling and **Zustand** for the active
 - Branch per phase (`feat/p1-sessions`, `feat/p4-agent-tools`, …). Small PRs into `main`, and never leave work uncommitted overnight.
 - Each big chunk gets a CHANGELOG entry (date, module, files, added/fixed/updated), and each fixed issue gets its status changed in VULNERABILITIES.md.
 - Before each merge: `npm run lint && npm test && npm run build`.
+
+---
+
+## 8. Final phase (post-60% hardening & polish)
+
+All remaining gaps across M1–M11 (security, lifecycle, accessibility, and live-service checks) are prioritized in [REMAINING_WORK.md](REMAINING_WORK.md). Core hardening passes on `awais` have closed `SEC-14/17/21/28/29/32/33/34`, `BUG-14/15/19/25/26/27`, `AI-07`, `FR-14.8`, `DATA-07/10`, `A11Y-02/04/06`, `UI-24/32/37`, and `OPS-05`.

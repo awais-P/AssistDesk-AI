@@ -270,10 +270,22 @@ export function ProfileForm({
         }),
       });
 
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        emailVerificationRequired?: boolean;
+        redirectTo?: string;
+      };
 
       if (!response.ok) {
         setError(data.error ?? "Unable to update your profile right now. Please try again.");
+        return;
+      }
+
+      if (data.emailVerificationRequired) {
+        setSuccess("Email updated. Please check your inbox to verify your new address.");
+        window.location.assign(
+          data.redirectTo ?? `/verify-email?pending=true&email=${encodeURIComponent(emailValue)}`,
+        );
         return;
       }
 

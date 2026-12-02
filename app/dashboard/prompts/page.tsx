@@ -13,18 +13,28 @@ export default async function PromptsPage() {
   }
 
   const workspaceId = session.user.workspaceId;
-  const existingCount = await prisma.promptTemplate.count({ where: { workspaceId } });
+  const [existingCount, settings] = await Promise.all([
+    prisma.promptTemplate.count({ where: { workspaceId } }),
+    prisma.workspaceSetting.findUnique({ where: { workspaceId }, select: { promptsSeeded: true } }),
+  ]);
 
-  // A new workspace starts with a few useful prompts (same as GET /api/prompts).
-  if (existingCount === 0) {
-    await prisma.promptTemplate.createMany({
-      data: defaultPromptTemplates.map((template) => ({
-        workspaceId,
-        name: template.name,
-        body: template.body,
-      })),
-      skipDuplicates: true,
-    });
+  // A new workspace starts with a few useful prompts (same as GET /api/prompts), once only.
+  if (existingCount === 0 && !settings?.promptsSeeded) {
+    await prisma.$transaction([
+      prisma.promptTemplate.createMany({
+        data: defaultPromptTemplates.map((template) => ({
+          workspaceId,
+          name: template.name,
+          body: template.body,
+        })),
+        skipDuplicates: true,
+      }),
+      prisma.workspaceSetting.upsert({
+        where: { workspaceId },
+        update: { promptsSeeded: true },
+        create: { workspaceId, promptsSeeded: true },
+      }),
+    ]);
   }
 
   const prompts = await prisma.promptTemplate.findMany({

@@ -116,7 +116,7 @@ const PHONE_PATTERN = /^[+()\d\s-]{6,20}$/;
 const emojis = QUICK_EMOJIS;
 
 const iconButtonClass =
-  "flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40";
+  "flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40";
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat(undefined, {
@@ -1329,7 +1329,7 @@ export function ChatbotWidgetClient({
             <div key={message.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
               <div className="max-w-[82%]">
                 {!isUser && message.sender === "AGENT" && message.authorName ? (
-                  <p className="mb-1 pl-2 text-xs font-medium text-slate-500">{message.authorName}</p>
+                  <p className="mb-1 pl-2 text-xs font-medium text-slate-600">{message.authorName}</p>
                 ) : null}
                 <div
                   className={`rounded-[22px] px-5 py-3 text-sm leading-6 shadow-sm ${
@@ -1462,7 +1462,7 @@ export function ChatbotWidgetClient({
           >
             <p className="text-sm font-semibold text-slate-800">{leadPrompt.form.title}</p>
             {leadPrompt.form.description ? (
-              <p className="mt-1 text-xs text-slate-500">{leadPrompt.form.description}</p>
+              <p className="mt-1 text-xs text-slate-600">{leadPrompt.form.description}</p>
             ) : null}
             <form
               className="mt-3 grid gap-2"
@@ -1579,7 +1579,7 @@ export function ChatbotWidgetClient({
                     type="button"
                     disabled={isSubmittingLead}
                     onClick={() => void answerLeadForm(true)}
-                    className="h-9 rounded-full px-4 text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-60"
+                    className="h-9 rounded-full px-4 text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-60"
                   >
                     Skip
                   </button>
@@ -1610,7 +1610,7 @@ export function ChatbotWidgetClient({
                 ? "Before we start, how can we reach you?"
                 : "Get notified when we reply"}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-600">
               {missingContactFields.length > 0
                 ? `We need your ${missingContactFields.join(" and ")} to continue.`
                 : "Leave your email and we'll send you the answer if you close this window."}
@@ -1668,7 +1668,7 @@ export function ChatbotWidgetClient({
                 <button
                   type="button"
                   onClick={() => setContactDismissed(true)}
-                  className="h-9 rounded-full px-4 text-sm text-slate-500 hover:bg-slate-100"
+                  className="h-9 rounded-full px-4 text-sm text-slate-600 hover:bg-slate-100"
                 >
                   Not now
                 </button>
@@ -1680,7 +1680,7 @@ export function ChatbotWidgetClient({
 
       <footer className="shrink-0 border-t border-slate-200 bg-white px-4 pb-3 pt-3">
         {conversationEnded ? (
-          <p className="mb-2 rounded-2xl bg-slate-50 px-4 py-2.5 text-center text-xs text-slate-500">
+          <p className="mb-2 rounded-2xl bg-slate-50 px-4 py-2.5 text-center text-xs text-slate-600">
             This conversation has ended. Send a message to start a new one — we&apos;ll remember what
             we talked about.
           </p>

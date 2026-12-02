@@ -204,9 +204,11 @@ export async function POST(request: Request) {
     primaryColor: sanitizeHexColor(body.primaryColor || "#3b82f6"),
     isActive: typeof body.isActive === "boolean" ? body.isActive : true,
     maxAiMessages:
-      typeof body.maxAiMessages === "number" && body.maxAiMessages > 0
-        ? Math.min(1000, Math.round(body.maxAiMessages))
-        : 20,
+      body.maxAiMessages === null
+        ? null
+        : typeof body.maxAiMessages === "number" && body.maxAiMessages > 0
+          ? Math.min(1000, Math.round(body.maxAiMessages))
+          : 20,
     aiRepliesEnabled:
       typeof body.aiRepliesEnabled === "boolean"
         ? body.aiRepliesEnabled

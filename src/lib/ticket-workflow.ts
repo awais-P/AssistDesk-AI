@@ -35,11 +35,11 @@ function buildTicketContext(ticket: {
     .join("\n");
 }
 
-function classifyPriority(value: string) {
+export function classifyPriority(value: string) {
   const content = normalize(value);
 
   if (
-    /(urgent|immediately|asap|critical|outage|down|security|breach|cannot login|locked out)/.test(
+    /\b(urgent|immediately|asap|critical|outage|down|security|breach|cannot login|locked out)\b/.test(
       content,
     )
   ) {
@@ -47,14 +47,14 @@ function classifyPriority(value: string) {
   }
 
   if (
-    /(high|error|bug|broken|refund|payroll|payment|invoice|unable|failed|cannot access)/.test(
+    /\b(high|error|bug|broken|refund|payroll|payment|invoice|unable|failed|cannot access)\b/.test(
       content,
     )
   ) {
     return "HIGH" as const;
   }
 
-  if (/(question|follow up|clarify|leave|schedule|request)/.test(content)) {
+  if (/\b(question|follow up|clarify|leave|schedule|request)\b/.test(content)) {
     return "MEDIUM" as const;
   }
 
@@ -64,13 +64,13 @@ function classifyPriority(value: string) {
 function deriveTagNames(value: string) {
   const content = normalize(value);
   const tagMap: Array<{ name: string; pattern: RegExp }> = [
-    { name: "billing", pattern: /(billing|invoice|payment|refund|charge)/ },
-    { name: "technical", pattern: /(error|bug|issue|technical|broken|failed)/ },
-    { name: "account", pattern: /(account|login|password|access|locked)/ },
-    { name: "leave", pattern: /(leave|vacation|time off)/ },
-    { name: "payroll", pattern: /(payroll|salary|payslip)/ },
-    { name: "sales", pattern: /(quote|pricing|sales|demo)/ },
-    { name: "urgent", pattern: /(urgent|asap|critical|immediately)/ },
+    { name: "billing", pattern: /\b(billing|invoice|payment|refund|charge)\b/ },
+    { name: "technical", pattern: /\b(error|bug|issue|technical|broken|failed)\b/ },
+    { name: "account", pattern: /\b(account|login|password|access|locked)\b/ },
+    { name: "leave", pattern: /\b(leave|vacation|time off)\b/ },
+    { name: "payroll", pattern: /\b(payroll|salary|payslip)\b/ },
+    { name: "sales", pattern: /\b(quote|pricing|sales|demo)\b/ },
+    { name: "urgent", pattern: /\b(urgent|asap|critical|immediately)\b/ },
   ];
 
   return tagMap

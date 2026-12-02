@@ -1,5 +1,6 @@
 import { prisma } from "../prisma";
 import { getAppUrl } from "../llm-runtime";
+import { signUploadUrl } from "../uploads";
 import { readIntegrationConfig } from "./config";
 import { postSlackMessage } from "./slack";
 import { sendWhatsAppText } from "./whatsapp";
@@ -23,7 +24,11 @@ export function withAttachmentLinks(content: string, attachments: Array<{ url: s
   }
 
   const base = getAppUrl();
-  const links = attachments.map((attachment) => `📎 ${attachment.name}: ${attachment.url.startsWith("/") ? `${base}${attachment.url}` : attachment.url}`);
+  const sevenDaysSeconds = 7 * 24 * 60 * 60;
+  const links = attachments.map((attachment) => {
+    const signed = signUploadUrl(attachment.url, sevenDaysSeconds);
+    return `📎 ${attachment.name}: ${signed.startsWith("/") ? `${base}${signed}` : signed}`;
+  });
   return [content, ...links].filter(Boolean).join("\n");
 }
 

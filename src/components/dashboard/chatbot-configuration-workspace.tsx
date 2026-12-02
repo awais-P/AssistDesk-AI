@@ -60,7 +60,7 @@ type ChatbotConfigurationWorkspaceProps = {
     primaryColor: string;
     welcomeMessage: string | null;
     isActive: boolean;
-    maxAiMessages: number;
+    maxAiMessages: number | null;
     aiRepliesEnabled: boolean;
     replyMode: string;
     fallbackDelaySeconds: number;
@@ -193,7 +193,9 @@ export function ChatbotConfigurationWorkspace({
     chatbot.conversationStarters,
   );
   const [isActive, setIsActive] = useState(chatbot.isActive);
-  const [maxAiMessages, setMaxAiMessages] = useState(String(chatbot.maxAiMessages));
+  const [maxAiMessages, setMaxAiMessages] = useState(
+    chatbot.maxAiMessages === null ? "" : String(chatbot.maxAiMessages),
+  );
   const [aiRepliesEnabled, setAiRepliesEnabled] = useState(chatbot.aiRepliesEnabled);
   const [replyMode, setReplyMode] = useState(chatbot.replyMode);
   const [fallbackDelaySeconds, setFallbackDelaySeconds] = useState(
@@ -243,12 +245,14 @@ export function ChatbotConfigurationWorkspace({
   }, [baseUrl, chatbot.widgetId, widgetPosition]);
 
   const isPrimaryColorValid = isValidHexColor(primaryColor);
-  const maxAiMessagesValue = Number(maxAiMessages);
+  const maxAiMessagesTrimmed = maxAiMessages.trim();
+  const maxAiMessagesValue = maxAiMessagesTrimmed ? Number(maxAiMessagesTrimmed) : null;
   const maxAiMessagesError =
-    !Number.isInteger(maxAiMessagesValue) ||
-    maxAiMessagesValue < 1 ||
-    maxAiMessagesValue > maxAiMessagesLimit
-      ? `Enter a whole number between 1 and ${maxAiMessagesLimit}.`
+    maxAiMessagesValue !== null &&
+    (!Number.isInteger(maxAiMessagesValue) ||
+      maxAiMessagesValue < 1 ||
+      maxAiMessagesValue > maxAiMessagesLimit)
+      ? `Enter a whole number between 1 and ${maxAiMessagesLimit}, or leave empty for unlimited.`
       : "";
   const fallbackDelayValue = Number(fallbackDelaySeconds);
   const fallbackDelayError =
@@ -893,7 +897,7 @@ export function ChatbotConfigurationWorkspace({
                     max={maxAiMessagesLimit}
                     value={maxAiMessages}
                     onChange={(event) => setMaxAiMessages(event.target.value)}
-                    placeholder="e.g. 100"
+                    placeholder="Unlimited"
                     aria-invalid={maxAiMessagesError ? true : undefined}
                     className={`h-12 w-full rounded-xl border bg-[#111111] px-4 text-sm text-white outline-none transition focus:border-white ${
                       maxAiMessagesError ? "border-red-500/60" : "border-white/10"
@@ -903,7 +907,7 @@ export function ChatbotConfigurationWorkspace({
                     <p className="mt-2 text-sm text-red-300">{maxAiMessagesError}</p>
                   ) : null}
                   <p className="mt-2 text-sm text-slate-400">
-                    Maximum AI replies per session (up to {maxAiMessagesLimit}).
+                    Maximum AI replies per session (1–{maxAiMessagesLimit}, or leave empty for unlimited).
                   </p>
                 </div>
 

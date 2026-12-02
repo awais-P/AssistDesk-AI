@@ -68,7 +68,7 @@ export function VoiceCallPanel({
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-slate-800">{agentName}</p>
-          <p className="text-xs text-slate-500" role="status" aria-live="polite">
+          <p className="text-xs text-slate-600" role="status" aria-live="polite">
             {statusLabel[status]}
             {muted && live ? " · microphone off" : ""}
             {lastLatencyMs !== null ? (
@@ -104,7 +104,7 @@ export function VoiceCallPanel({
             </button>
           </>
         ) : (
-          <button type="button" onClick={onDismiss} className="h-9 rounded-full px-3 text-xs text-slate-500 hover:bg-slate-100">
+          <button type="button" onClick={onDismiss} className="h-9 rounded-full px-3 text-xs text-slate-600 hover:bg-slate-100">
             Close
           </button>
         )}
@@ -113,7 +113,7 @@ export function VoiceCallPanel({
       {recent.length > 0 || interim ? (
         <ol className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-sm" aria-label="Call transcript">
           {recent.map((turn) => (
-            <li key={turn.id} className={turn.role === "caller" ? "text-slate-500" : "text-slate-800"}>
+            <li key={turn.id} className={turn.role === "caller" ? "text-slate-600" : "text-slate-800"}>
               <span className="font-medium">{turn.role === "caller" ? "You" : agentName}:</span> {turn.text}
             </li>
           ))}
@@ -124,7 +124,7 @@ export function VoiceCallPanel({
           ) : null}
         </ol>
       ) : live && status === "listening" ? (
-        <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-500">Go ahead, I&apos;m listening.</p>
+        <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">Go ahead, I&apos;m listening.</p>
       ) : null}
 
       {error ? (

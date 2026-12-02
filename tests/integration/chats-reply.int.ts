@@ -21,6 +21,7 @@ const attachmentsRoute = await import("@/app/api/chat-attachments/route");
 const replyRoute = await import("@/app/api/chat-sessions/[id]/messages/route");
 const eventsRoute = await import("@/app/api/chat-sessions/events/route");
 const { markVisitorSeen, resetVisitorPresenceForTests } = await import("@/src/lib/visitor-presence");
+const { signUploadUrl } = await import("@/src/lib/uploads");
 
 const suffix = Date.now().toString(36);
 let workspaceId = "";
@@ -61,7 +62,7 @@ beforeAll(async () => {
 afterAll(async () => {
   vi.unstubAllEnvs();
   resetVisitorPresenceForTests();
-  await Promise.all(storedFiles.map((url) => rm(path.join(process.cwd(), "storage", "uploads", url.replace("/api/uploads/", "")), { force: true })));
+  await Promise.all(storedFiles.map((url) => rm(path.join(process.cwd(), "storage", "uploads", url.replace("/api/uploads/", "").split("?")[0]), { force: true })));
   if (workspaceId) await prisma.workspace.delete({ where: { id: workspaceId } });
 });
 
@@ -80,7 +81,7 @@ describe("IT-32 Chats reply box (FR-6.2, FR-6.6)", () => {
     const { attachment } = (await response.json()) as { attachment: { url: string; name: string; mimeType: string; size: number } };
     storedFiles.push(attachment.url);
     expect(attachment).toMatchObject({ name: "photo.png", mimeType: "image/png", size: PNG.length });
-    expect(attachment.url).toMatch(/^\/api\/uploads\/attachments\/[a-f0-9]{32}\.png$/);
+    expect(attachment.url).toMatch(/^\/api\/uploads\/attachments\/[a-f0-9]{32}\.png\?exp=\d+&sig=[A-Za-z0-9_-]+$/);
   });
 
   it("IT-32.02 a reply can be files only; the files are saved with the message", async () => {
@@ -98,7 +99,12 @@ describe("IT-32 Chats reply box (FR-6.2, FR-6.6)", () => {
 
   it("IT-32.03 files from elsewhere, or more than three, are refused", async () => {
     expect((await reply({ content: "See this", attachments: [{ url: "https://evil.example.com/x.png", name: "x.png", mimeType: "image/png" }] })).status).toBe(400);
-    const own = { url: "/api/uploads/attachments/0123456789abcdef0123456789abcdef.png", name: "a.png", mimeType: "image/png", size: 10 };
+    const own = {
+      url: signUploadUrl("/api/uploads/attachments/0123456789abcdef0123456789abcdef.png"),
+      name: "a.png",
+      mimeType: "image/png",
+      size: 10,
+    };
     expect((await reply({ content: "Four", attachments: [own, own, own, own] })).status).toBe(400);
     expect((await reply({ content: "" })).status).toBe(400);
   });

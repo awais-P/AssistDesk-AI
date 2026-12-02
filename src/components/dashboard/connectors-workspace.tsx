@@ -137,8 +137,9 @@ export function ConnectorsWorkspace({ canManage }: { canManage: boolean }) {
                 ) : null}
               </p>
               {hubspot.lastError ? <p className="text-red-300">Last error: {hubspot.lastError}</p> : null}
-              <label className="flex items-center gap-2.5">
+              <label htmlFor="hubspot-auto-sync" className="flex items-center gap-2.5">
                 <input
+                  id="hubspot-auto-sync"
                   type="checkbox"
                   role="switch"
                   checked={hubspot.autoSync}
@@ -175,9 +176,9 @@ export function ConnectorsWorkspace({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <label className="block text-sm font-semibold text-white">
+              <label htmlFor="hubspot-token" className="block text-sm font-semibold text-white">
                 Private app access token
-                <input type="password" autoComplete="off" value={hubspotToken} onChange={(event) => setHubspotToken(event.target.value)} placeholder="pat-na1-…" className={`${inputClass} mt-1.5 font-normal`} />
+                <input id="hubspot-token" type="password" autoComplete="off" value={hubspotToken} onChange={(event) => setHubspotToken(event.target.value)} placeholder="pat-na1-…" className={`${inputClass} mt-1.5 font-normal`} />
               </label>
               <p className="text-xs text-slate-500">HubSpot → Settings → Integrations → Private apps → Create, with the scopes crm.objects.contacts.read and .write.</p>
               <button type="submit" className={primaryClass} disabled={busy !== null || !hubspotToken.trim()}>
@@ -215,13 +216,13 @@ export function ConnectorsWorkspace({ canManage }: { canManage: boolean }) {
                   });
                 }}
               >
-                <label className="text-xs text-slate-400">
+                <label htmlFor="shopify-lookup-order" className="text-xs text-slate-400">
                   Order number
-                  <input value={lookup.orderNumber} onChange={(event) => setLookup({ ...lookup, orderNumber: event.target.value })} placeholder="1042" className={`${inputClass} mt-1 w-28`} />
+                  <input id="shopify-lookup-order" value={lookup.orderNumber} onChange={(event) => setLookup({ ...lookup, orderNumber: event.target.value })} placeholder="1042" className={`${inputClass} mt-1 w-28`} />
                 </label>
-                <label className="text-xs text-slate-400">
+                <label htmlFor="shopify-lookup-email" className="text-xs text-slate-400">
                   Customer email
-                  <input value={lookup.email} onChange={(event) => setLookup({ ...lookup, email: event.target.value })} placeholder="customer@example.com" className={`${inputClass} mt-1 w-56`} />
+                  <input id="shopify-lookup-email" value={lookup.email} onChange={(event) => setLookup({ ...lookup, email: event.target.value })} placeholder="customer@example.com" className={`${inputClass} mt-1 w-56`} />
                 </label>
                 <button type="submit" className={buttonClass} disabled={busy !== null || !lookup.orderNumber.trim()}>
                   Try a lookup
@@ -242,13 +243,13 @@ export function ConnectorsWorkspace({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <label className="block text-sm font-semibold text-white">
+              <label htmlFor="shopify-domain" className="block text-sm font-semibold text-white">
                 Store address
-                <input value={shopDomain} onChange={(event) => setShopDomain(event.target.value)} placeholder="kettle-store.myshopify.com" className={`${inputClass} mt-1.5 font-normal`} />
+                <input id="shopify-domain" value={shopDomain} onChange={(event) => setShopDomain(event.target.value)} placeholder="kettle-store.myshopify.com" className={`${inputClass} mt-1.5 font-normal`} />
               </label>
-              <label className="block text-sm font-semibold text-white">
+              <label htmlFor="shopify-token" className="block text-sm font-semibold text-white">
                 Admin API access token
-                <input type="password" autoComplete="off" value={shopToken} onChange={(event) => setShopToken(event.target.value)} placeholder="shpat_…" className={`${inputClass} mt-1.5 font-normal`} />
+                <input id="shopify-token" type="password" autoComplete="off" value={shopToken} onChange={(event) => setShopToken(event.target.value)} placeholder="shpat_…" className={`${inputClass} mt-1.5 font-normal`} />
               </label>
               <p className="text-xs text-slate-500">Shopify admin → Settings → Apps → Develop apps → Create an app with the read_orders scope (add write_orders so approved refunds go through Shopify) → Install.</p>
               <button type="submit" className={primaryClass} disabled={busy !== null || !shopToken.trim() || !shopDomain.trim()}>

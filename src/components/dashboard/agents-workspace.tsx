@@ -377,8 +377,9 @@ export function AgentsWorkspace({
         >
           {filteredAgents.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-white/10 bg-[#0a0a0a] px-5 py-8 text-sm text-slate-400">
-              No agents match the current search. Create a new one to get
-              started.
+              {agents.length === 0
+                ? "No agents yet. Create a new one to get started."
+                : "No agents match the current search. Try a different name, model, or system prompt."}
             </div>
           ) : (
             filteredAgents.map((agent) => (
@@ -526,6 +527,8 @@ export function AgentsWorkspace({
       </div>
 
       <div
+        inert={!drawerOpen || undefined}
+        aria-hidden={!drawerOpen}
         className={`fixed inset-0 z-50 transition ${
           drawerOpen ? "pointer-events-auto" : "pointer-events-none"
         }`}

@@ -161,7 +161,7 @@ Each module's ROADMAP figure counts Proposal features (FE) only. The **verified*
 | FR-7.x | Agents page | ✅ | — |
 | FR-8.1 | Edit agent in a side drawer | ⚠️ | Edit opens a full page with tabs. |
 | FR-8.2–8.9 | Agent settings | ✅ | The confidence slider starts at 0.1. |
-| FR-12.x / 13.x / 14.x | Chatbots page, config, AI settings | ✅ | Exceptions: the FR-13.8 "Email notifications" toggle does nothing (§5.2), and FR-14.8 "empty = unlimited" is not possible (range 1–1000). |
+| FR-12.x / 13.x / 14.x | Chatbots page, config, AI settings | ✅ | FR-13.8 "Email notifications" emails the team when offline (fixed 16 Nov); FR-14.8 supports leaving `maxAiMessages` empty for unlimited (`null`, or 1–1000). |
 | FR-16.1–16.7 | Integrations page | ✅ / ❌ | FR-16.5 Slack OAuth ⚠️; FR-16.6 voice ❌. |
 | FR-17.x | Widget | ✅ / 🟡 | Header dot is green when the AI is live (the SRS means humans online); single tick, no read receipts; AI and human bubbles share a style; "voice" is browser dictation. |
 | Backend | Agent delete rules (block if in use, soft delete, log) | 🟡 | Blocks only when chatbots use the agent; hard delete; not logged. |
@@ -178,7 +178,7 @@ Each module's ROADMAP figure counts Proposal features (FE) only. The **verified*
 | FR-9.x | Prompt templates | ✅ | Used for ticket AI drafts only. |
 | FR-15.1 | Unsaved-changes prompt | ❌ | — |
 | FR-15.5 | Auto-reply canned template | ❌ | The field is stored; there is no UI and no sending. |
-| — | API Keys page | ❌ | Placeholder page (M11). |
+| — | API Keys page | ✅ | Real scoped API keys UI and `/api/v1` endpoints added in M11 (15 Nov). |
 
 ### 4.3 M10: Knowledge base (≈ 78%)
 
@@ -201,10 +201,10 @@ Each module's ROADMAP figure counts Proposal features (FE) only. The **verified*
 |---|---|---|---|
 | FE-1 / FE-3 / FE-4 | Sessions, context, history | ✅ | Hashed tokens; 12-message window plus rolling summary plus customer profile; SessionEvent history. |
 | FE-2 | Cross-platform sync (SRS example: WhatsApp → voice) | ⚠️ | Web, WhatsApp, Slack and email share one Contact. **No voice.** Documented in the M5 doc. |
-| FE-5 | Expiry policies | ✅ | Lazy expiry on use plus a cron route. Nothing schedules the cron (no `vercel.json`) and `CRON_SECRET` is empty in `.env`. The email and voice policy constants are never used. |
+| FE-5 | Expiry policies | ✅ | Lazy expiry on use plus a cron route and background runner (`vercel.json` + `src/lib/background-jobs.ts`). `CHANNEL_IDLE_MINUTES` covers WEB_WIDGET (configurable), VOICE (10 min), EMAIL (7 days), WHATSAPP (24 h), and SLACK (24 h). |
 | FE-6 | Rate limiting | ⚠️ | Postgres instead of Redis (documented); 429 with Retry-After; logged. The Playground is not rate-limited. |
-| SRS event | WebSocket messages and streamed tokens | ⚠️ | SSE plus HTTP (documented). **Replies are not streamed token by token** (not documented before). |
-| SRS event | Unauthorized widget origin → 403 **and logged** | 🟡 | The 403 works; the attempt is not logged. |
+| SRS event | WebSocket messages and streamed tokens | ⚠️ | SSE plus HTTP (documented). Token streaming added 17 Nov 2026 (M6 FE-5). |
+| SRS event | Unauthorized widget origin → 403 **and logged** | ✅ | Returns 403 and records `widget.origin_denied` (`category: "access"`, `outcome: "DENIED"`) in `AuditLog` (`src/lib/chatbot-widget.ts`, `app/widget/[widgetId]/page.tsx`). |
 | PER-3 | Context sync ≤ 1 s | 🟡 | SSE on one instance; 2 s database poll across instances. |
 
 ### 4.5 M8: Lead generation (≈ 88%)
@@ -242,7 +242,7 @@ Each module's ROADMAP figure counts Proposal features (FE) only. The **verified*
 | FE-2 / CON-4 | Multi-step reasoning with LangGraph | ✅ | `StateGraph` agent ⇄ tools; step limit; model fallback. |
 | FE-2b | Custom actions | ✅ | HTTP tools with encrypted secret headers and an SSRF guard. |
 | FE-3 / FE-4 / FE-5 | Admin UI, intent rules, action logs with chain of thought | ✅ | Every number in M2_AGENTIC_TOOLS.md matched the code except the timeout range (corrected). |
-| SEC-2 | RBAC on tool APIs | ✅ | Unauthorized attempts return 403 but are **not logged**. |
+| SEC-2 | RBAC on tool APIs | ✅ | Unauthorized attempts return 403 and are logged via `requireRole(..., { request })` (`src/lib/rbac.ts`, `audit.ts`). |
 | SRS examples | Refunds and payment-gateway calls | ✅ | Refund requests approved by the team and refunded through Shopify (IT-34.06); without a store they are paid out by the team. The AI never moves money itself. |
 | UI-4 | Logs paginated, filterable, sortable | ✅ | — |
 
@@ -273,7 +273,7 @@ See [M11_INTEGRATIONS_CUSTOMIZATION.md](M11_INTEGRATIONS_CUSTOMIZATION.md). Test
 | Ref | Requirement | Status | Evidence / gap |
 |---|---|---|---|
 | FE-1 | CRM, help desk and e-commerce integration | ⚠️ | HubSpot lead sync and the Shopify order action (IT-24), tested against a fake of each API, not a live account. Help desks use the API/webhooks; no Zendesk/Salesforce connector. |
-| FE-2 | APIs and connectors | ✅ | `/api/v1` with scoped keys, rate limit, expiry, revoke, OpenAPI (IT-23). No write endpoints for ticket updates. |
+| FE-2 | APIs and connectors | ✅ | `/api/v1` with scoped keys, rate limit, expiry, revoke, OpenAPI (IT-23), including `/api/v1/leads` (`M8`). No write endpoints for ticket updates. |
 | FE-3 | RBAC | ✅ | Role checks on all write APIs plus the permission matrix; refusals logged (IT-22.03/04, IT-25.04). |
 | FE-4 | Admin-defined roles | ✅ | Custom roles with added/removed permissions (IT-25). They change the eleven listed permissions (incl. `billing.manage` from M3); other pages follow the base level. |
 | FE-5 | System logs for security and audit | ✅ | Append-only audit log, the database refuses updates (IT-22.07), hashed IPs, filters, CSV. |
@@ -313,12 +313,12 @@ Found while testing: the partner's sign-up unit test (UT-55.13) stubs the databa
 | "AI Follow-up" and "Close Ticket" automations | Run every 5 minutes (`src/lib/ticket-inactivity.ts`): one follow-up email when the customer leaves our reply unanswered, then the ticket is closed; escalated tickets and tickets waiting for the team are skipped (IT-28.05). |
 | Chatbot "Email notifications" (FR-13.8) | Asks visitors for their email in the widget (as before) and now emails the team when a chat starts while nobody is online (IT-28.07). |
 | Inbox auto-reply (FR-15.5) | Switch plus canned-response choice on the inbox page; sent once when a new email ticket arrives, with variables filled in (IT-28.04, UI-P1-01). |
-| `EMAIL` / `VOICE` session-expiry policies | Still unused (no email or voice chat sessions exist). |
+| `EMAIL` / `VOICE` session-expiry policies | `VOICE` (10 min) and `EMAIL` (7 days) idle timeouts are applied by `getIdleTimeoutMinutes`, `getExpiryReason`, and `expireIdleSessions` (`session-lifecycle.ts`, `UT-75.10`). |
 | Cron jobs | The server runs them itself every 5 minutes with a database lease (`src/lib/background-jobs.ts`, IT-28.08); `vercel.json` schedules the routes on serverless hosting. |
 
 ### 5.3 Other findings
 
-Security-related and lower-priority findings from this pass (logging of refused requests, security headers, rate limits, data erasure across connected systems, retrieval scaling) are recorded with their fixes in **VULNERABILITIES.md**. That register is kept out of the public repository on purpose. New IDs from this pass: SEC-39, DATA-10, UI-44, OPS-13, DOC-07, plus BUG-34 and DOC-08 (fixed).
+**Priority-1 & hardening updates (Dec 2026):** `SEC-21`, `SEC-17`, `SEC-32`, `SEC-28/33/34`, `SEC-29`, `SEC-14`, `BUG-14`, `BUG-15` (partial), `BUG-19`, `BUG-25`, `BUG-26`, `BUG-27`, `AI-07`, `FR-14.8`, `DATA-07`, `DATA-10`, `A11Y-02/04/06`, `UI-24/32/37`, and `OPS-05` resolved on `awais` (`UT-74`, `UT-75`).
 
 ---
 

@@ -15,6 +15,7 @@ import type { Prisma } from "@/app/generated/prisma/client";
 import { parseLeadForm } from "@/src/lib/lead-form";
 import { prisma } from "@/src/lib/prisma";
 import { clampRateLimitPerMinute } from "@/src/lib/rate-limit";
+import { readJsonObject } from "@/src/lib/request-body";
 import { clampSessionTimeoutMinutes } from "@/src/lib/session-lifecycle";
 import { createWidgetId, isValidDomain, normalizeDomain } from "@/src/lib/setup";
 import { isTrustedUploadUrl } from "@/src/lib/uploads";
@@ -102,9 +103,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: limitMessage("chatbots", planCheck), code: "plan_limit" }, { status: 402 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as ChatbotPayload;
-  const name = body.name?.trim();
-  const agentId = body.agentId?.trim();
+  const parsed = await readJsonObject(request);
+
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+
+  const body = parsed.body as ChatbotPayload;
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const agentId = typeof body.agentId === "string" ? body.agentId.trim() : "";
 
   if (!name || !agentId) {
     return NextResponse.json(

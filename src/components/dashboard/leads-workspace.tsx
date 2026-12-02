@@ -28,6 +28,7 @@ export type LeadListState = {
   status: string;
   source: string;
   channel: string;
+  chatbotId: string;
   temperature: string;
   owner: string;
   from: string;
@@ -51,6 +52,7 @@ type LeadsWorkspaceProps = {
   initialState: LeadListState;
   initialList: LeadListResponse;
   users: Array<{ id: string; fullName: string }>;
+  chatbots: Array<{ id: string; name: string }>;
   currentUserId: string;
   canExport: boolean;
 };
@@ -61,12 +63,12 @@ type Notice = {
   href?: string;
 };
 
-type FilterKey = "q" | "status" | "source" | "channel" | "temperature" | "owner" | "from" | "to";
+type FilterKey = "q" | "status" | "source" | "channel" | "chatbotId" | "temperature" | "owner" | "from" | "to";
 
 const SEARCH_DELAY_MS = 350;
 const DEFAULT_PAGE_SIZE = 25;
 const pageSizeOptions = [25, 50, 100];
-const filterKeys: FilterKey[] = ["q", "status", "source", "channel", "temperature", "owner", "from", "to"];
+const filterKeys: FilterKey[] = ["q", "status", "source", "channel", "chatbotId", "temperature", "owner", "from", "to"];
 const sourceValues = ["FORM", "AUTO", "MANUAL", "AI_TOOL"];
 const channelValues = ["WEB_WIDGET", "WHATSAPP", "SLACK", "EMAIL"];
 const temperatureValues = ["HOT", "WARM", "COLD"];
@@ -156,6 +158,7 @@ export function LeadsWorkspace({
   initialState,
   initialList,
   users,
+  chatbots,
   currentUserId,
   canExport,
 }: LeadsWorkspaceProps) {
@@ -264,6 +267,7 @@ export function LeadsWorkspace({
       status: "",
       source: "",
       channel: "",
+      chatbotId: "",
       temperature: "",
       owner: "",
       from: "",
@@ -512,6 +516,27 @@ export function LeadsWorkspace({
             </option>
           ))}
         </select>
+
+        {chatbots.length > 0 ? (
+          <>
+            <label htmlFor="leads-chatbot" className="sr-only">
+              Chatbot
+            </label>
+            <select
+              id="leads-chatbot"
+              value={state.chatbotId}
+              onChange={(event) => update({ chatbotId: event.target.value })}
+              className={selectClass}
+            >
+              <option value="">Any chatbot</option>
+              {chatbots.map((bot) => (
+                <option key={bot.id} value={bot.id}>
+                  {bot.name}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : null}
 
         <label htmlFor="leads-temperature" className="sr-only">
           Temperature

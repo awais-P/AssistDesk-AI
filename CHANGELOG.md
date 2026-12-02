@@ -18,6 +18,25 @@ Entry template:
 
 ---
 
+## 2026-12-02 (pass 2) — Remaining M1/M2/M4/M5/M7/M8 UX, validation & API hardening (UI-39, UI-41, UI-42, FR-11.1, SEC-35, FR-2/4, FR-6.8, FR-15.1, USE-2, UI-23, BUG-15)
+**Module:** M1, M2, M4, M5, M7, M8 & API Input Validation   **Author:** Ahmed Mujtaba
+**Files:**
+- `src/lib/contact-list.ts`, `app/api/contacts/route.ts`, `app/dashboard/contacts/page.tsx`, `src/components/dashboard/contacts-workspace.tsx`
+- `src/lib/lead-list.ts`, `app/dashboard/leads/page.tsx`, `src/components/dashboard/leads-workspace.tsx`
+- `src/lib/analytics.ts`, `src/components/dashboard/analytics-overview-workspace.tsx`
+- `src/lib/lead-form.ts`, `app/api/widget/[widgetId]/messages/route.ts`, `src/components/widget/chatbot-widget-client.tsx`
+- `src/lib/use-unsaved-changes.ts`, `app/login/page.tsx`, `src/components/setup/setup-wizard.tsx`, `src/components/dashboard/chatbot-configuration-workspace.tsx`, `src/components/dashboard/profile-form.tsx`
+- `src/lib/request-body.ts`, `app/api/ai-agents/route.ts`, `app/api/chatbots/route.ts`, `app/api/canned-responses/route.ts`, `app/api/tickets/route.ts`, `app/api/tickets/bulk/route.ts`, `app/api/tickets/[id]/route.ts`, `app/api/tickets/[id]/messages/route.ts`
+- tests `tests/unit/backlog-batch-2.test.ts` (`UT-76.01`–`UT-76.06`), `tests/integration/backlog-batch-2.int.ts` (`IT-36.01`–`IT-36.04`)
+**Added / Fixed:**
+- **UI-39:** Added page/pageSize pagination and a `Hide anonymous visitors` toggle to `/dashboard/contacts`, `loadContactList`, and `GET /api/contacts`.
+- **UI-41:** Filtered `loadLeadList` `statusCounts` by active filters, added the chatbot filter select on `/dashboard/leads`, and batched `exportLeadsCsv` across pages up to 50,000 rows.
+- **UI-42 & FR-11.1:** Applied `channel` filtering to `contacts`, `tickets`, `feedback`, and `takeovers` in `loadAnalyticsReports` and `loadImprovementAreas` (with higher limits); added 30 s visibility-aware KPI polling on `AnalyticsOverviewWorkspace`.
+- **SEC-35, USE-2 & FR-6.8:** Returned active `pendingConfirmation` in `/api/widget/[widgetId]/messages` and added **Confirm** / **Cancel** action buttons in `ChatbotWidgetClient`; added live per-field lead validation (`validateLeadFieldValue`); styled `SYSTEM` messages as centered timeline pills.
+- **FR-2/4, UI-23, FR-15.1 & BUG-15:** Added debounced live inbox prefix checks and inline validation in `setup-wizard.tsx`, `app/login/page.tsx`, and `chatbot-configuration-workspace.tsx`; added `useUnsavedChanges` `beforeunload` warning; added `readJsonObject` across write API routes.
+
+---
+
 ## 2026-12-02 — Remaining backlog sweep (SEC-14, M5 origin audit & timeouts, DATA-10, AI-07, FR-14.8, BUG-19/25/26/27, UI-24/32/37, A11Y-02/04/06, OPS-05, Docs)
 **Module:** M1, M5, M7, M8 & Cross-cutting Security/Accessibility/Docs   **Author:** Ahmed Mujtaba
 **Files:**

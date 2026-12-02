@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getEmailError, getPasswordRules } from "@/src/lib/form-validation";
+import { useUnsavedChanges } from "@/src/lib/use-unsaved-changes";
 
 type ProfileFormProps = {
   fullName: string;
@@ -246,6 +247,7 @@ export function ProfileForm({
   const nameError = nameValue.trim() ? null : "Full name is required.";
   const emailError = getEmailError(emailValue);
   const hasErrors = Boolean(nameError || emailError);
+  useUnsavedChanges((nameValue !== fullName || emailValue !== email) && !isSaving);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

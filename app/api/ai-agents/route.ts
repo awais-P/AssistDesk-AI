@@ -15,6 +15,7 @@ import {
 } from "@/src/lib/agent-config";
 import { serializeAgent } from "@/src/lib/agent-serializer";
 import { prisma } from "@/src/lib/prisma";
+import { readJsonObject } from "@/src/lib/request-body";
 import { encryptSecret } from "@/src/lib/secrets";
 import {
   RATE_LIMITS,
@@ -94,10 +95,20 @@ export async function POST(request: Request) {
     return tooManyRequests(limit, "Too many AI agents created. Please wait before creating more.");
   }
 
-  const body = (await request.json().catch(() => ({}))) as AgentPayload;
-  const name = body.name?.trim();
-  const provider = body.provider?.trim() || "Default";
-  const model = body.model?.trim() || getDefaultModelForProvider(provider);
+  const parsed = await readJsonObject(request);
+
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+
+  const body = parsed.body as AgentPayload;
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const provider =
+    typeof body.provider === "string" && body.provider.trim() ? body.provider.trim() : "Default";
+  const model =
+    typeof body.model === "string" && body.model.trim()
+      ? body.model.trim()
+      : getDefaultModelForProvider(provider);
   const availableModels = getModelsForProvider(provider);
 
   if (!name) {
@@ -135,10 +146,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const existingAgent = body.id
+  const existingAgentId = typeof body.id === "string" && body.id.trim() ? body.id.trim() : null;
+  const existingAgent = existingAgentId
     ? await prisma.aIAgent.findFirst({
         where: {
-          id: body.id,
+          id: existingAgentId,
           workspaceId: session.user.workspaceId,
         },
         select: {

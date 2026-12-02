@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { defaultChatbotWelcomeMessage } from "@/src/lib/chatbot-config";
-import type { PublicLeadForm } from "@/src/lib/lead-form";
+import { validateLeadFieldValue, type PublicLeadForm } from "@/src/lib/lead-form";
 import { QUICK_EMOJIS } from "@/src/lib/emoji-set";
 import { readReplyStream } from "@/src/lib/reply-stream-client";
 import { VoiceCallPanel } from "./voice-call-panel";
@@ -297,6 +297,11 @@ function AttachmentList({ attachments }: { attachments: WidgetAttachment[] }) {
   );
 }
 
+type PendingConfirmation = {
+  id: string;
+  summary: string;
+};
+
 type SendResult = {
   error?: string;
   retryAfterSeconds?: number;
@@ -306,6 +311,7 @@ type SendResult = {
   previousSession?: { id: string; closedReason: string | null } | null;
   messages?: WidgetMessage[];
   leadPrompt?: LeadPrompt | null;
+  pendingConfirmation?: PendingConfirmation | null;
 };
 
 export function ChatbotWidgetClient({
@@ -345,6 +351,7 @@ export function ChatbotWidgetClient({
   const [now, setNow] = useState(() => Date.now());
   const [liveUpdates, setLiveUpdates] = useState(true);
   const [leadPrompt, setLeadPrompt] = useState<LeadPrompt | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const [leadValues, setLeadValues] = useState<Record<string, string>>({});
   const [leadErrors, setLeadErrors] = useState<Record<string, string>>({});
   const [leadConsent, setLeadConsent] = useState(false);
@@ -528,6 +535,7 @@ export function ChatbotWidgetClient({
         operatorsOnline?: boolean;
         session?: WidgetSessionState | null;
         leadPrompt?: LeadPrompt | null;
+        pendingConfirmation?: PendingConfirmation | null;
       };
 
       if (!response.ok) {
@@ -547,6 +555,7 @@ export function ChatbotWidgetClient({
       }
 
       setSession(data.session);
+      setPendingConfirmation(data.pendingConfirmation ?? null);
       setMessages((current) => mergeMessages(current, data.messages ?? []));
       setRatings((current) => {
         const next = { ...current };
@@ -824,6 +833,7 @@ export function ChatbotWidgetClient({
             stopStreaming();
             applyResult(event as SendResult);
             setLeadPrompt((event as SendResult).leadPrompt ?? null);
+            setPendingConfirmation((event as SendResult).pendingConfirmation ?? null);
           } else if (event.type === "error") {
             stopStreaming();
             setError(typeof event.error === "string" ? event.error : "The reply could not be finished.");
@@ -857,6 +867,7 @@ export function ChatbotWidgetClient({
 
       applyResult(data);
       setLeadPrompt(data.leadPrompt ?? null);
+      setPendingConfirmation(data.pendingConfirmation ?? null);
     } catch {
       stopStreaming();
       restoreDraft("Your message was not sent. Check your connection and try again.");
@@ -1322,6 +1333,16 @@ export function ChatbotWidgetClient({
             );
           }
 
+          if (message.sender === "SYSTEM") {
+            return (
+              <div key={message.id} className="my-1 flex justify-center">
+                <div className="max-w-[90%] rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-center text-xs text-slate-600">
+                  {message.content}
+                </div>
+              </div>
+            );
+          }
+
           const isUser = message.sender === "USER";
           const isPending = message.id.startsWith("pending-");
 
@@ -1454,6 +1475,40 @@ export function ChatbotWidgetClient({
           </div>
         ) : null}
 
+        {pendingConfirmation && session?.status !== "CLOSED" && !leadPrompt ? (
+          <section
+            className="rounded-[22px] border bg-white p-4 shadow-sm"
+            style={{ borderColor: `${config.primaryColor}55` }}
+            aria-label="Confirm action"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Action confirmation needed
+            </p>
+            <p className="mt-1 text-sm font-medium text-slate-800">
+              {pendingConfirmation.summary}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => void sendMessage("Yes, confirm.")}
+                className="h-9 rounded-full px-4 text-sm font-semibold text-white transition disabled:opacity-60"
+                style={{ backgroundColor: config.primaryColor }}
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => void sendMessage("No, cancel.")}
+                className="h-9 rounded-full border border-slate-200 px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        ) : null}
+
         {leadPrompt ? (
           <section
             className="rounded-[22px] border bg-white p-4 shadow-sm"
@@ -1476,8 +1531,19 @@ export function ChatbotWidgetClient({
                 const id = `lead-${field.key}`;
                 const value = leadFieldValues[field.key] ?? "";
                 const fieldError = leadErrors[field.key];
-                const onChange = (next: string) =>
+                const onChange = (next: string) => {
                   setLeadValues((current) => ({ ...current, [field.key]: next }));
+                  const check = validateLeadFieldValue(field, next);
+                  setLeadErrors((current) => {
+                    const updated = { ...current };
+                    if (check.error && (next.trim() !== "" || current[field.key])) {
+                      updated[field.key] = check.error;
+                    } else {
+                      delete updated[field.key];
+                    }
+                    return updated;
+                  });
+                };
                 const fieldClass = `w-full rounded-xl border px-3 text-sm outline-none focus:border-slate-400 ${
                   fieldError ? "border-red-300" : "border-slate-200"
                 }`;

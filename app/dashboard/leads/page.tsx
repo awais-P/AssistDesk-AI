@@ -47,12 +47,17 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
     filters.pageSize = 25;
   }
 
-  const [initialList, users] = await Promise.all([
+  const [initialList, users, chatbots] = await Promise.all([
     loadLeadList(workspaceId, filters, session.user.id),
     prisma.user.findMany({
       where: { workspaceId, isActive: true },
       orderBy: { fullName: "asc" },
       select: { id: true, fullName: true },
+    }),
+    prisma.chatbot.findMany({
+      where: { workspaceId },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
     }),
   ]);
 
@@ -69,6 +74,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
     status: filters.status ?? "",
     source: filters.source ?? "",
     channel: filters.channel ?? "",
+    chatbotId: filters.chatbotId ?? "",
     temperature: filters.temperature ?? "",
     owner: filters.owner ?? "",
     from: toDateInput(filters.from),
@@ -84,6 +90,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
       initialState={initialState}
       initialList={list}
       users={users}
+      chatbots={chatbots}
       currentUserId={session.user.id}
       canExport={can(session.user, "data.export")}
     />

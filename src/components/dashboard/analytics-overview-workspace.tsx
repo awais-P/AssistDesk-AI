@@ -43,6 +43,7 @@ type LiveState = {
 };
 
 const LIVE_POLL_MS = 15_000;
+const DASHBOARD_POLL_MS = 30_000;
 const EXPORT_KEYS = ["range", "from", "to", "channel"];
 
 const PERIOD_LABELS: Record<string, string> = {
@@ -566,8 +567,59 @@ function ResolutionMix({ resolutions, rangeLabel }: { resolutions: AnalyticsDash
 
 // ---------- page ----------
 
-export function AnalyticsOverviewWorkspace({ data, canExport }: AnalyticsOverviewWorkspaceProps) {
+export function AnalyticsOverviewWorkspace({ data: initialData, canExport }: AnalyticsOverviewWorkspaceProps) {
   const searchParams = useSearchParams();
+  const [data, setData] = useState(initialData);
+  const queryString = searchParams.toString();
+
+  useEffect(() => {
+    setData(initialData);
+  }, [initialData]);
+
+  // FR-11.1: refresh analytics KPI cards and tables automatically on a 30 s interval.
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    async function refreshDashboard() {
+      try {
+        const suffix = queryString ? `?${queryString}` : "";
+        const response = await fetch(`/api/analytics${suffix}`, { cache: "no-store" });
+        if (!response.ok) return;
+        const fresh = (await response.json()) as AnalyticsDashboard;
+        if (!cancelled) {
+          setData(fresh);
+        }
+      } catch {
+        // Silent retry on next interval so transient network blips do not disrupt the view.
+      }
+    }
+
+    function start() {
+      if (timer) return;
+      timer = setInterval(() => void refreshDashboard(), DASHBOARD_POLL_MS);
+    }
+
+    function stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    }
+
+    function onVisibility() {
+      if (document.visibilityState === "visible") start();
+      else stop();
+    }
+
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [queryString]);
+
   const { kpis, changes, range } = data;
   const period = PERIOD_LABELS[range.preset] ?? PERIOD_LABELS.custom;
   const rangeLabel = RANGE_LABELS[range.preset] ?? RANGE_LABELS.custom;

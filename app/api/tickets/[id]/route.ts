@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentSession, isValidEmail } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
+import { readJsonObject } from "@/src/lib/request-body";
 import {
   TicketPriority,
   TicketStatus,
@@ -164,13 +165,13 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  let body: UpdateTicketPayload;
+  const parsed = await readJsonObject(request);
 
-  try {
-    body = (await request.json()) as UpdateTicketPayload;
-  } catch {
-    return badRequest("Invalid request body.");
+  if (!parsed.ok) {
+    return parsed.response;
   }
+
+  const body = parsed.body as UpdateTicketPayload;
 
   // Validate everything before writing anything (BUG-20, SEC-23).
   if (

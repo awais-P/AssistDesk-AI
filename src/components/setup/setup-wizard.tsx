@@ -1,12 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   defaultAgentSystemPrompt,
   agentModelOptions,
 } from "@/src/lib/agent-config";
 import type { WorkspaceSetupState } from "@/src/lib/setup";
-import { defaultChatbotWelcomeMessage } from "@/src/lib/chatbot-config";
+import {
+  defaultChatbotWelcomeMessage,
+  parseChatbotDomainInput,
+} from "@/src/lib/chatbot-config";
+import { isValidEmail } from "@/src/lib/form-validation";
+import { useUnsavedChanges } from "@/src/lib/use-unsaved-changes";
 
 type SetupWizardProps = {
   user: {
@@ -198,6 +203,67 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+
+  const senderEmailError =
+    senderEmail.trim() && !isValidEmail(senderEmail)
+      ? "Enter a valid email address, like support@yourcompany.com."
+      : "";
+  const urlValidationError = (() => {
+    const raw = urlInput.trim();
+    if (!raw) return "";
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === "http:" || parsed.protocol === "https:"
+        ? ""
+        : "URL must start with http:// or https://.";
+    } catch {
+      return "Enter a valid website URL, like https://example.com/docs.";
+    }
+  })();
+  const domainValidationError = domainInput.trim()
+    ? parseChatbotDomainInput(domainInput, allowedDomains).error ?? ""
+    : "";
+
+  useUnsavedChanges(
+    currentStep > 0 ||
+      Boolean(urlEntries.length) ||
+      Boolean(knowledgeText.trim()) ||
+      promptTouched,
+  );
+
+  // FR-2/4: check inbox email prefix availability automatically while typing (debounced).
+  useEffect(() => {
+    if (currentStep !== 0) {
+      return;
+    }
+
+    const cleaned = emailPrefix.trim();
+    if (cleaned.length < 2) {
+      setPrefixStatus("");
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `/api/inboxes?emailPrefix=${encodeURIComponent(cleaned)}`,
+          { signal: controller.signal },
+        );
+        const data = (await response.json()) as { message?: string };
+        if (!controller.signal.aborted) {
+          setPrefixStatus(data.message ?? "");
+        }
+      } catch {
+        // Silent ignore while typing or aborted.
+      }
+    }, 350);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [currentStep, emailPrefix]);
 
   const savedKnowledgeCount = useMemo(() => {
     return savedKnowledgeCountState + urlEntries.length;
@@ -590,8 +656,14 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                     value={senderEmail}
                     onChange={(event) => setSenderEmail(event.target.value)}
                     placeholder="support@yourcompany.com"
-                    className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
+                    aria-invalid={Boolean(senderEmailError) || undefined}
+                    className={`w-full rounded-xl border bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white ${
+                      senderEmailError ? "border-red-500/60" : "border-white/10"
+                    }`}
                   />
+                  {senderEmailError ? (
+                    <p className="mt-1.5 text-xs text-red-300">{senderEmailError}</p>
+                  ) : null}
                 </div>
               </div>
             ) : null}
@@ -682,16 +754,23 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                         value={urlInput}
                         onChange={(event) => setUrlInput(event.target.value)}
                         placeholder="https://example.com/docs"
-                        className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
+                        aria-invalid={Boolean(urlValidationError) || undefined}
+                        className={`w-full rounded-xl border bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white ${
+                          urlValidationError ? "border-red-500/60" : "border-white/10"
+                        }`}
                       />
                       <button
                         type="button"
+                        disabled={Boolean(urlValidationError)}
                         onClick={addUrlEntry}
-                        className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#161616] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1d1d1d]"
+                        className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#161616] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1d1d1d] disabled:opacity-50"
                       >
                         Add
                       </button>
                     </div>
+                    {urlValidationError ? (
+                      <p className="mt-1.5 text-xs text-red-300">{urlValidationError}</p>
+                    ) : null}
 
                     {urlEntries.length > 0 ? (
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -771,16 +850,23 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                       value={domainInput}
                       onChange={(event) => setDomainInput(event.target.value)}
                       placeholder="https://example.com"
-                      className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
+                      aria-invalid={Boolean(domainValidationError) || undefined}
+                      className={`w-full rounded-xl border bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white ${
+                        domainValidationError ? "border-red-500/60" : "border-white/10"
+                      }`}
                     />
                     <button
                       type="button"
+                      disabled={Boolean(domainValidationError)}
                       onClick={addDomainEntry}
-                      className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#161616] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1d1d1d]"
+                      className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#161616] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1d1d1d] disabled:opacity-50"
                     >
                       Add
                     </button>
                   </div>
+                  {domainValidationError ? (
+                    <p className="mt-1.5 text-xs text-red-300">{domainValidationError}</p>
+                  ) : null}
                   <div className="mt-3 flex flex-wrap gap-2">
                     {allowedDomains.map((domain) => (
                       <span

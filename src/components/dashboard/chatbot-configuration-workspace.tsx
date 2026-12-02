@@ -41,6 +41,7 @@ import {
   widgetPositionOptions,
 } from "@/src/lib/chatbot-config";
 import type { LeadFormConfig } from "@/src/lib/lead-form";
+import { useUnsavedChanges } from "@/src/lib/use-unsaved-changes";
 
 type AgentOption = {
   id: string;
@@ -243,6 +244,31 @@ export function ChatbotConfigurationWorkspace({
       position: widgetPosition,
     });
   }, [baseUrl, chatbot.widgetId, widgetPosition]);
+
+  const isDirty =
+    name !== chatbot.name ||
+    agentId !== chatbot.agentId ||
+    welcomeMessage !== (chatbot.welcomeMessage || defaultChatbotWelcomeMessage) ||
+    primaryColor !== chatbot.primaryColor ||
+    avatarUrl !== chatbot.avatarUrl ||
+    isActive !== chatbot.isActive ||
+    aiRepliesEnabled !== chatbot.aiRepliesEnabled ||
+    replyMode !== chatbot.replyMode ||
+    additionalPrompt !== (chatbot.additionalPrompt || "") ||
+    widgetPosition !== chatbot.widgetPosition ||
+    requireName !== chatbot.requireName ||
+    requireEmail !== chatbot.requireEmail ||
+    requirePhone !== chatbot.requirePhone ||
+    voiceEnabled !== chatbot.voiceEnabled ||
+    emailNotifications !== chatbot.emailNotifications ||
+    JSON.stringify(allowedDomains) !== JSON.stringify(chatbot.allowedDomains);
+
+  useUnsavedChanges(isDirty && !isSaving);
+
+  const domainLiveError = domainInput.trim()
+    ? parseChatbotDomainInput(domainInput, allowedDomains).error ?? ""
+    : "";
+  const displayedDomainError = domainError || domainLiveError;
 
   const isPrimaryColorValid = isValidHexColor(primaryColor);
   const maxAiMessagesTrimmed = maxAiMessages.trim();
@@ -694,10 +720,10 @@ export function ChatbotConfigurationWorkspace({
                           }
                         }}
                         placeholder="example.com"
-                        aria-invalid={domainError ? true : undefined}
+                        aria-invalid={displayedDomainError ? true : undefined}
                         aria-describedby="chatbot-domain-help"
                         className={`h-11 min-w-[260px] flex-1 rounded-xl border bg-[#111111] px-4 text-sm text-white outline-none transition focus:border-white ${
-                          domainError ? "border-red-500/60" : "border-white/10"
+                          displayedDomainError ? "border-red-500/60" : "border-white/10"
                         }`}
                       />
                       <button
@@ -711,8 +737,8 @@ export function ChatbotConfigurationWorkspace({
                     </div>
 
                     <div id="chatbot-domain-help">
-                      {domainError ? (
-                        <p className="text-sm text-red-300">{domainError}</p>
+                      {displayedDomainError ? (
+                        <p className="text-sm text-red-300">{displayedDomainError}</p>
                       ) : null}
                       <p className="mt-1 text-sm text-slate-400">
                         {allowedDomainsHelpText}

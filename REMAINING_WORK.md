@@ -1,6 +1,6 @@
 # AssistDesk: Remaining Work
 
-> **Updated:** 2 Dec 2026 · **Overall progress:** ≈ 90% (equal weight of the 11 modules)
+> **Updated:** 2 Dec 2026 · **Overall progress:** ≈ 93% (equal weight of the 11 modules)
 > This file lists **only what is still open**. Everything finished is in [CHANGELOG.md](CHANGELOG.md) (newest first) and the evidence is in [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md).
 
 ---
@@ -18,7 +18,7 @@
   - unit: `npm test`;
   - integration (needs a throwaway database): `npm run test:integration`;
   - browser: `npm run demo`, then `npm run test:ui`.
-- **Test IDs:** the next free IDs are **UT-75** (unit) and **IT-36** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
+- **Test IDs:** the next free IDs are **UT-77** (unit) and **IT-37** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
 - **Git:**
   - work on your own branch and push only when asked;
   - `main` gets one squashed commit without the project docs.
@@ -34,14 +34,14 @@
 
 | Module | Done | Biggest thing missing |
 |---|---|---|
-| M1 Assistant creation & omnichannel | ≈ 84% | Slack sign-in with OAuth; WhatsApp images and files |
-| M2 Agentic tools | ≈ 94% | Shopify actions run only against a fake Shopify |
+| M1 Assistant creation & omnichannel | ≈ 86% | Slack sign-in with OAuth; WhatsApp images and files |
+| M2 Agentic tools | ≈ 96% | Shopify actions run only against a fake Shopify |
 | M3 Subscription & payment | ≈ 82% | One run with live Stripe test keys; tax |
-| M4 Monitoring & analytics | ≈ 84% | KPI cards don't refresh; speed never measured on big data |
-| M5 Real-time context & sessions | ≈ 88% | Live updates only work on one server |
+| M4 Monitoring & analytics | ≈ 89% | Speed never measured on big data; SRS latency definition diff |
+| M5 Real-time context & sessions | ≈ 91% | Live updates only work on one server; email OTP for visitor linking |
 | M6 LLM management & fast inference | ≈ 80% | Voice answers take 1.1–2.8 s; the target is under 0.5 s |
-| M7 User dashboard | ≈ 92% | Unsaved-changes prompt; small UI bugs |
-| M8 Lead generation | ≈ 90% | Validation while typing; small filter gaps |
+| M7 User dashboard | ≈ 96% | Profile avatar upload; advanced filter panel on Tickets |
+| M8 Lead generation | ≈ 96% | Optional CRM two-way sync |
 | M9 Support escalation | ≈ 93% | Skill-based routing (optional) |
 | M10 Knowledge base | ≈ 86% | Pinecone and Firecrawl not switched on; files on the server disk |
 | M11 Integrations & customization | ≈ 82% | Live HubSpot/Shopify run; more connectors; API write endpoints |
@@ -77,11 +77,10 @@
    - a lead and its webhook;
    - billing, an API key and a connector;
    - analytics.
-4. **Security & CSP follow-up** *(S–M)*: see §5.1 (CSP `script-src` and remaining route body field checks).
-5. **Rotate the keys that were pasted into chat** *(S)*: the Groq key, the Deepgram key, the WhatsApp token and the Meta App Secret. Create new ones, update `.env` and Railway, and delete the old ones.
-6. **Documentation fixes** *(S)*: see §5.4.
-7. **Live third-party runs** ⚠️ *(S each, once the accounts exist)*: see §3. Each one only needs to run once, with the result written into the module doc.
-8. The module lists in §4, as time allows.
+4. **Rotate the keys that were pasted into chat** *(S)*: the Groq key, the Deepgram key, the WhatsApp token and the Meta App Secret. Create new ones, update `.env` and Railway, and delete the old ones.
+5. **Module docs check** *(S)*: see §5.4.
+6. **Live third-party runs** ⚠️ *(S each, once the accounts exist)*: see §3. Each one only needs to run once, with the result written into the module doc.
+7. The module lists in §4, as time allows.
 
 ---
 
@@ -103,11 +102,10 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 
 ## 4. Open items by module
 
-### M1: Assistant creation & omnichannel (≈ 84%)
+### M1: Assistant creation & omnichannel (≈ 86%)
 - **FE-3 / FR-16.5 Slack OAuth** *(M)*: Slack connects with a pasted bot token; the SRS asks for "Add to Slack" with `oauth.v2.access`.
 - **FE-3 WhatsApp media** *(M)*: only text and buttons are handled. Add images, documents and voice notes in both directions.
 - **FR-3.6** *(S)*: the training step in the setup wizard can be skipped; the SRS says it is required.
-- **FR-2/4** *(S)*: the inbox-prefix availability check runs on click. Make it live while typing (debounced).
 - **FR-8.1** *(S)*: editing an agent opens a full page, not a side drawer. Build the drawer, or record the deviation in the module doc.
 - **FR-17.x widget** *(M)*:
   - the header dot follows the AI, not whether a person is online;
@@ -115,8 +113,7 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
   - AI and human message bubbles look the same.
 - **Agent delete** *(S)*: it is a hard delete (audit-logged); the SDS describes a soft delete. Change it or document it.
 
-### M2: Agentic tools (≈ 94%)
-- **Confirm button in the widget** *(M, SEC-35)*: confirmation of data-changing actions relies on understanding the customer's "yes"/"no". Add real Confirm and Cancel buttons.
+### M2: Agentic tools (≈ 96%)
 - **Appointment reminders and calendar sync** ⚠️ *(M)*: no reminder emails, and no Google/Outlook calendar.
 - **Live Shopify run** ⚠️: see §3.
 
@@ -127,18 +124,13 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 - **Over-limit workspaces** *(S)*: workspaces already over a plan's limit are not cut back (limits only stop new items). Decide the rule and document it.
 - **Billing browser test** *(S)*: give it its own workspace, so the shared demo workspace isn't limited.
 
-### M4: Monitoring & analytics (≈ 84%)
-- **FR-11.1** *(S)*: the KPI cards refresh only on page load. Poll them on an interval, like Live Sessions.
+### M4: Monitoring & analytics (≈ 89%)
 - **FR-11.2 / 11.3 / 11.5 and the latency definition** *(S–M)*: these are built differently from the SRS (explained in the M4 doc §8). Either align them, or keep the documented deviation and say so in the report.
 - **PER-2, analytics under 2 s** *(M)*: never measured, and analytics add up raw rows (OPS-11). Measure once with a large workspace; add summary tables if it is slow.
-- **UI-42** *(S)*:
-  - the customer and ticket reports ignore the channel filter;
-  - the lists on the Improve tab are capped.
 
-### M5: Real-time context & sessions (≈ 88%)
+### M5: Real-time context & sessions (≈ 91%)
 - **PER-3 / OPS-09, scale beyond one server** *(M)*: live updates, visitor presence and team presence are kept in one server's memory. Use Postgres LISTEN/NOTIFY or Redis before running more than one Railway instance.
 - **SEC-31** *(M)*: a typed email or phone links a visitor to an existing customer without verification (their memory is redacted). Add an email code (OTP) before linking.
-- **UI-39** *(S)*: the Contacts list stops at 100 and fills with "Anonymous visitor". Add paging and a "hide anonymous" filter.
 
 ### M6: LLM management & fast inference (≈ 80%)
 - **FE-6, voice answer under 500 ms** *(M)*: measured 1.1–2.8 s from the end of speech to the first audio on free tiers. Options:
@@ -150,18 +142,9 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
   Record the new measurement in the module doc.
 - **FE-3, optional** *(M)*: use the 👍/👎 feedback automatically, e.g. prefer the better-rated model or flag weak answers for review.
 
-### M7: User dashboard (≈ 94%)
-- **FR-15.1** *(S)*: no "you have unsaved changes" prompt on any form (`beforeunload` and a route-leave guard).
-- **FR-6.8** *(S)*: "System Bot" entries are shown inside the conversation thread; move them out or style them as events.
+### M7: User dashboard (≈ 96%)
 - **FR-5.4** *(S)*: no separate advanced-filter panel on Tickets.
 - **Profile avatar** *(S)*: users can't upload their own avatar.
-
-### M8: Lead generation (≈ 92%)
-- **USE-2** *(S)*: the lead form validates only after submit, not while the visitor types.
-- **UI-41** *(S)*:
-  - the status counts ignore the filters;
-  - there is no chatbot filter in the UI (the API has one);
-  - CSV export stops at 5,000 rows.
 
 ### M9: Support escalation (≈ 93%)
 - **Skill-based routing, optional** *(M)*: round-robin exists. Routing by topic or skill (e.g. billing questions go to the billing team) is not built.
@@ -185,13 +168,7 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 
 ## 5. Cross-cutting work
 
-### 5.1 Security
-- **BUG-15** *(S)*: audit remaining API routes for stricter runtime body-field type checks (`ai-agents/[id]/automations`, `settings`, and `knowledge-sources` JSON parsing & types are now guarded).
-
-### 5.2 Accessibility
-- **UI-23** *(S)*: no validation while typing on login, the setup wizard, domain fields and the colour field.
-
-### 5.3 Operations and tooling
+### 5.1 Operations and tooling
 - **OPS-03** *(S)*: `@stripe/stripe-js` and `@deepgram/sdk` are installed but unused (Stripe uses its hosted checkout; Deepgram is called directly). Remove them or note why they stay.
 - **OPS-10** *(S)*: the end-to-end and demo scripts still run on PGlite with retries. Point them at a real local Postgres for stable runs.
 

@@ -77,7 +77,9 @@ Email, Cloudinary, Pinecone, WhatsApp, and Firecrawl settings are optional and d
 ## Commands
 
 ```powershell
-npm run dev               # Development server
+npm run dev               # Development server (Turbopack: fast start and compiles)
+npm run dev:webpack       # Development server with webpack (fallback)
+npm run fast              # Production mode locally: 5–8x faster pages (builds when the code changed)
 npm run build             # Production build
 npm run start             # Start a production build
 npm run lint              # ESLint

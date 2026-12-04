@@ -14,10 +14,13 @@ if (!connectionString) {
 
 const adapter = new PrismaPg({ connectionString });
 
+// Performance work: `ASSISTDESK_LOG_QUERIES=1` prints every query with its time.
+const logQueries = process.env.ASSISTDESK_LOG_QUERIES === "1";
+
 function createPrismaClient() {
-  return new PrismaClient({
+  const client = new PrismaClient({
     adapter,
-    log: ["warn", "error"],
+    log: logQueries ? [{ emit: "event", level: "query" }, "warn", "error"] : ["warn", "error"],
     // Secrets are never returned unless a query opts in with `omit: { field: false }`.
     omit: {
       aIAgent: { apiKey: true },
@@ -25,6 +28,14 @@ function createPrismaClient() {
       user: { passwordHash: true },
     } as const,
   });
+
+  if (logQueries) {
+    (client as unknown as { $on: (event: "query", listener: (entry: { duration: number; query: string }) => void) => void }).$on("query", (entry) => {
+      console.log(`[query] ${entry.duration} ms ${entry.query.replace(/\s+/g, " ").slice(0, 140)}`);
+    });
+  }
+
+  return client;
 }
 
 type AppPrismaClient = ReturnType<typeof createPrismaClient>;

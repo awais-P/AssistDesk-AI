@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { ChatbotWidgetClient } from "@/src/components/widget/chatbot-widget-client";
 import { getCurrentSession } from "@/src/lib/auth";
@@ -23,6 +24,12 @@ function WidgetBlocked({ message }: { message: string }) {
     </div>
   );
 }
+
+// The chat widget runs inside customers' websites; it is never a search result.
+export const metadata: Metadata = {
+  title: "Chat",
+  robots: { index: false, follow: false },
+};
 
 export default async function WidgetPage({ params }: WidgetPageProps) {
   const { widgetId } = await params;

@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as { provider?: unknown; token?: unknown; shopDomain?: unknown; autoSync?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { provider?: unknown; token?: unknown; shopDomain?: unknown; autoSync?: unknown };
 
   if (body.provider !== "HUBSPOT" && body.provider !== "SHOPIFY") {
     return NextResponse.json({ error: "Choose HubSpot or Shopify." }, { status: 400 });

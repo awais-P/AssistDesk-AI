@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     return forbidden;
   }
 
-  const payload = (await request.json().catch(() => ({}))) as PromptPayload;
+  const payload = ((await request.json().catch(() => ({}))) ?? {}) as PromptPayload;
   const input = validatePromptTemplateInput(payload);
 
   if ("error" in input) {

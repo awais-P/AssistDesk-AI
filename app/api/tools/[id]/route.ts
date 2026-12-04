@@ -35,7 +35,7 @@ export async function PATCH(request: Request, context: ToolRouteContext) {
     return NextResponse.json({ error: "Tool not found in this workspace." }, { status: 404 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as ToolPatch;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as ToolPatch;
   const onlyToggle = Object.keys(body).every((key) => key === "isEnabled");
 
   if (tool.type === "HTTP" && !onlyToggle) {

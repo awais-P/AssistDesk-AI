@@ -58,7 +58,7 @@ export async function PATCH(request: Request, context: LeadRouteContext) {
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as LeadPatchPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as LeadPatchPayload;
   const patch: LeadPatch = {};
 
   if (body.status !== undefined) {

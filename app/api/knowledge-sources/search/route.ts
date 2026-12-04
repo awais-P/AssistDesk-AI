@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as SearchPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as SearchPayload;
   const question = typeof body.question === "string" ? body.question.trim() : "";
   const agentId = typeof body.agentId === "string" ? body.agentId.trim() : "";
   const requestedSourceIds = Array.isArray(body.sourceIds)

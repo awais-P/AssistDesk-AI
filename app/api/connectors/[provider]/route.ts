@@ -49,7 +49,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { session, provider } = auth;
-  const body = (await request.json().catch(() => ({}))) as { action?: unknown; autoSync?: unknown; orderNumber?: unknown; email?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { action?: unknown; autoSync?: unknown; orderNumber?: unknown; email?: unknown };
 
   try {
     if (body.action === "sync" && provider === "HUBSPOT") {

@@ -25,7 +25,7 @@ export async function PATCH(request: Request, context: AppointmentRouteContext) 
     return NextResponse.json({ error: "Appointment not found in this workspace." }, { status: 404 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as { status?: unknown; notes?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { status?: unknown; notes?: unknown };
   const data: { status?: string; notes?: string | null } = {};
 
   if (body.status !== undefined) {

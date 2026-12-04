@@ -51,7 +51,7 @@ export async function PATCH(request: Request, context: UserRouteContext) {
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as UpdateUserPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as UpdateUserPayload;
   const target = await loadTarget(id, session.user.workspaceId);
 
   if (!target) {

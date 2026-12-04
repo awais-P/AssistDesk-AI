@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Cross-site request check for the dashboard API (SEC-14, defence in depth next to the
+ * 1. Dashboard pages: no session cookie means a plain redirect to /login.
+ * 2. Cross-site request check for the dashboard API (SEC-14, defence in depth next to the
  * SameSite=Lax session cookie). A browser always sends `Origin` on POST/PUT/PATCH/DELETE;
  * when such a request carries the dashboard session cookie but comes from another site,
  * it is refused. Requests without the cookie (widget, public API with keys, provider
@@ -23,6 +24,16 @@ function hostOf(value: string | null | undefined) {
 }
 
 export function middleware(request: NextRequest) {
+  // Signed-out visitors are sent to the login page with a real HTTP redirect, before any
+  // dashboard page (or its loading skeleton) is rendered. The session itself is still
+  // checked in the dashboard layout; this only looks at whether the cookie exists.
+  if (request.nextUrl.pathname.startsWith("/dashboard")) {
+    if (!request.cookies.has(SESSION_COOKIE)) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+    return NextResponse.next();
+  }
+
   if (!UNSAFE_METHODS.has(request.method) || !request.cookies.has(SESSION_COOKIE)) {
     return NextResponse.next();
   }
@@ -54,5 +65,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: "/api/:path*",
+  matcher: ["/api/:path*", "/dashboard", "/dashboard/:path*"],
 };

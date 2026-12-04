@@ -1,9 +1,9 @@
 import { headers } from "next/headers";
 import { ChatbotWidgetClient } from "@/src/components/widget/chatbot-widget-client";
-import { SYSTEM_ACTOR, recordAudit } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
 import {
   PREVIEW_HOST,
+  auditDeniedWidgetOrigin,
   getWidgetChatbot,
   isAllowedWidgetHost,
   parseHostFromUrl,
@@ -67,16 +67,11 @@ export default async function WidgetPage({ params }: WidgetPageProps) {
 
   if (!tokenHost) {
     if (embeddingHost && refererAuthority !== appAuthority) {
-      await recordAudit({
-        workspaceId: chatbot.workspaceId,
-        actor: SYSTEM_ACTOR,
-        action: "widget.origin_denied",
-        category: "access",
-        outcome: "DENIED",
-        targetType: "chatbot",
-        targetId: chatbot.id,
+      await auditDeniedWidgetOrigin({
+        chatbot,
+        host: embeddingHost,
+        widgetId,
         summary: `Blocked widget iframe load for "${chatbot.name}" from disallowed domain "${embeddingHost}"`,
-        metadata: { host: embeddingHost, widgetId },
       });
     }
 

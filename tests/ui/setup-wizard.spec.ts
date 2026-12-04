@@ -1,18 +1,34 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import pg from "pg";
 import { testClientIp, waitForHydration } from "./helpers";
+
+/**
+ * Signs up and follows the email verification link, as the new owner would (SEC-21: a new
+ * account gets no session before its email is verified). The link's token is read from the
+ * test database instead of a mailbox; following it signs the user in and opens setup.
+ */
+async function signUpAndVerify(page: Page, email: string) {
+  const response = await page.request.post("/api/auth/signup", {
+    headers: { "x-forwarded-for": testClientIp() },
+    data: { fullName: "Wizard Tester", email, password: "UiTest-Pass-2026" },
+  });
+  expect(response.ok()).toBeTruthy();
+
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const [{ token }] = (await db.query('select "emailVerificationToken" as token from "User" where email = $1', [email])).rows;
+  await db.end();
+  expect(token).toBeTruthy();
+  await page.goto(`/api/auth/verify?token=${encodeURIComponent(token)}`);
+  await expect(page).toHaveURL(/\/setup$/);
+}
 
 // A brand-new account goes through the onboarding wizard.
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test("UI-SETUP-01 onboarding wizard creates inbox, agent, knowledge and chatbot - FR-2.1–2.5, FR-3.1–3.6, FR-4.1–4.6", async ({ page }) => {
   const stamp = Date.now().toString(36);
-  const response = await page.request.post("/api/auth/signup", {
-    headers: { "x-forwarded-for": testClientIp() },
-    data: { fullName: "Wizard Tester", email: `ui-wizard-${stamp}@example.com`, password: "UiTest-Pass-2026" },
-  });
-  expect(response.ok()).toBeTruthy();
-
-  await page.goto("/setup");
+  await signUpAndVerify(page, `ui-wizard-${stamp}@example.com`);
   await waitForHydration(page, "h1");
   await expect(page.getByText("Step 1 of 4")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Create Your Inbox" })).toBeVisible();
@@ -53,13 +69,7 @@ test("UI-SETUP-01 onboarding wizard creates inbox, agent, knowledge and chatbot 
 });
 
 test("UI-SETUP-02 the inbox step requires a name - FR-2.4", async ({ page }) => {
-  const response = await page.request.post("/api/auth/signup", {
-    headers: { "x-forwarded-for": testClientIp() },
-    data: { fullName: "Wizard Tester", email: `ui-wizard-empty-${Date.now()}@example.com`, password: "UiTest-Pass-2026" },
-  });
-  expect(response.ok()).toBeTruthy();
-
-  await page.goto("/setup");
+  await signUpAndVerify(page, `ui-wizard-empty-${Date.now()}@example.com`);
   await waitForHydration(page, "h1");
   await page.getByPlaceholder("Support, Sales, General").fill("");
   await page.getByRole("button", { name: "Continue" }).click();

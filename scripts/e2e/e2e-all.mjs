@@ -92,8 +92,17 @@ const ownerEmail = `owner.${RUN}@example.com`;
 const weak = await call("/api/auth/signup", { method: "POST", body: { fullName: "Weak", email: `weak.${RUN}@example.com`, password: "123" }, ip: "198.51.100.3" });
 check("signup rejects a weak password", weak.status === 400, weak.data.error);
 const signup = await call("/api/auth/signup", { method: "POST", body: { fullName: "Verify Owner", email: ownerEmail, password: "Verify-Pass-2026" }, ip: "198.51.100.4" });
-const O = cookieOf(signup);
-check("signup creates a workspace and signs in", signup.status === 200 && O && signup.data.redirectTo === "/setup", JSON.stringify(signup.data));
+// SEC-21: no session until the email is verified; the link in the email signs the owner in.
+check("signup creates the account and asks for email verification (no session yet)", signup.status === 200 && signup.data.requiresVerification === true && !cookieOf(signup), JSON.stringify(signup.data));
+/** Follows a user's verification link (the token is read from the database instead of a mailbox). */
+async function verifyEmail(email) {
+  const [row] = await q(`select "emailVerificationToken" as token from "User" where email=$1`, [email]);
+  const response = await call(`/api/auth/verify?token=${encodeURIComponent(row?.token ?? "")}`);
+  return { response, cookie: cookieOf(response) };
+}
+const ownerVerified = await verifyEmail(ownerEmail);
+const O = ownerVerified.cookie;
+check("the verification link signs the owner in and opens setup", O && /\/setup$/.test(ownerVerified.response.data?.redirectTo || ownerVerified.response.headers.get("location") || ""), ownerVerified.response.data?.redirectTo);
 const dup = await call("/api/auth/signup", { method: "POST", body: { fullName: "Dup", email: ownerEmail, password: "Verify-Pass-2026" }, ip: "198.51.100.5" });
 check("duplicate signup is refused", dup.status === 409, dup.status);
 const [ownerRow] = await q(`select u.role, u."passwordHash", u."workspaceId" from "User" u where email=$1`, [ownerEmail]);
@@ -113,11 +122,15 @@ const O2 = relog.cookie;
 const invite = await call("/api/users", { method: "POST", cookie: O2, body: { emails: [`agent.${RUN}@example.com`], role: "AGENT" } });
 const agentUser = invite.data.users?.[0];
 check("owner invites an Agent with a one-time temporary password", invite.status === 200 && agentUser?.temporaryPassword, invite.status);
+// SEC-17: an invited user verifies their email first (the invitation email carries the link).
+const unverifiedLogin = await login(`agent.${RUN}@example.com`, agentUser?.temporaryPassword ?? "", "198.51.100.8");
+check("an invited user can't sign in before verifying the email", unverifiedLogin.response.status >= 400 && !unverifiedLogin.cookie, unverifiedLogin.response.status);
+await verifyEmail(`agent.${RUN}@example.com`);
 const agentLogin = await login(`agent.${RUN}@example.com`, agentUser?.temporaryPassword ?? "", "198.51.100.7");
 const G = agentLogin.cookie;
 check("invited agent must change the temporary password", agentLogin.response.status === 200 && /password/i.test(JSON.stringify(agentLogin.response.data)), JSON.stringify(agentLogin.response.data));
 for (const [path, method, body] of [
-  ["/api/ai-agents", "POST", { name: "x", provider: "Default", model: "groq/llama-3.3-70b-versatile" }],
+  ["/api/ai-agents", "POST", { name: "x", provider: "Default", model: "groq/qwen/qwen3.8-27b" }],
   ["/api/settings", "PATCH", { workspaceName: "Hacked", supportEmail: "x@example.com" }],
   ["/api/tools", "GET", undefined],
   ["/api/users", "POST", { emails: ["x@example.com"], role: "ADMIN" }],
@@ -134,7 +147,7 @@ section("API-02 Assistant creation & channels (M1)");
 const agentCreate = await call("/api/ai-agents", {
   method: "POST",
   cookie: A,
-  body: { name: `Verify Agent ${RUN}`, provider: "Default", model: "groq/llama-3.3-70b-versatile", systemPrompt: "You are the AssistDesk demo store assistant. Be brief.", tone: "Friendly", responseLength: "Short", status: "ACTIVE", temperature: 0.3, confidenceThreshold: 0.3, maxTokens: 400 },
+  body: { name: `Verify Agent ${RUN}`, provider: "Default", model: "groq/qwen/qwen3.8-27b", systemPrompt: "You are the AssistDesk demo store assistant. Be brief.", tone: "Friendly", responseLength: "Short", status: "ACTIVE", temperature: 0.3, confidenceThreshold: 0.3, maxTokens: 400 },
 });
 const agentId = agentCreate.data.agent?.id;
 check("create an AI agent (tone, length, model)", agentCreate.status === 200 && agentId, agentCreate.status + " " + (agentCreate.data.error ?? ""));

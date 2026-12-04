@@ -252,7 +252,12 @@ export async function PATCH(
       if (typeof body.rawText === "string") data.rawText = body.rawText.trim() || null;
       if (typeof body.fileName === "string") data.fileName = body.fileName.trim() || null;
       if (typeof body.mimeType === "string") data.mimeType = body.mimeType.trim() || null;
-      if (typeof body.agentId !== "undefined") data.agentId = body.agentId || null;
+      if (typeof body.agentId !== "undefined") {
+        if (body.agentId !== null && typeof body.agentId !== "string") {
+          return NextResponse.json({ error: "agentId must be an agent id or null." }, { status: 400 });
+        }
+        data.agentId = body.agentId || null;
+      }
       if (typeof body.status === "string") data.status = body.status.trim();
       if (typeof body.crawlMode === "string") {
         data.crawlMode = body.crawlMode === "CRAWL" ? "CRAWL" : "SINGLE";

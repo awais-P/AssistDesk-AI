@@ -54,7 +54,7 @@ export async function PATCH(request: Request, context: PromptRouteContext) {
     );
   }
 
-  const payload = (await request.json().catch(() => ({}))) as PromptPayload;
+  const payload = ((await request.json().catch(() => ({}))) ?? {}) as PromptPayload;
   // Fields that are left out keep their current value.
   const input = validatePromptTemplateInput({
     name: typeof payload.name === "undefined" ? existing.name : payload.name,

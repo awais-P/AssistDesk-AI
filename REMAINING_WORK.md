@@ -131,11 +131,10 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 - **SEC-31** *(M)*: a typed email or phone links a visitor to an existing customer without verification (their memory is redacted). Add an email code (OTP) before linking.
 
 ### M6: LLM management & fast inference (≈ 80%)
-- **FE-6, voice answer under 500 ms** *(M)*: measured 1.1–2.8 s from the end of speech to the first audio on free tiers. Options:
-  - paid Groq and Deepgram tiers;
-  - a server region closer to the providers;
-  - a smaller or faster model for voice;
-  - start speaking at the first clause.
+- **FE-6, voice answer under 500 ms** *(M)*: since 5 Dec the caller hears a quick acknowledgement ~0.43 s after their last word, but the answer itself starts 1.3–1.5 s after it on free tiers (end of turn ~430 ms, AI's first words ~550 ms, speech ~300 ms). Remaining options:
+  - Deepgram **Flux** (`/v2/listen`, end-of-turn detection ~260 ms; check it is on the account's plan);
+  - paid Groq and Deepgram tiers, or a server region closer to the providers;
+  - starting the AI on Deepgram's early end-of-turn signal.
 
   Record the new measurement in the module doc.
 - **FE-3, optional** *(M)*: use the 👍/👎 feedback automatically, e.g. prefer the better-rated model or flag weak answers for review.
@@ -167,7 +166,7 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 ## 5. Cross-cutting work
 
 ### 5.1 Operations and tooling
-- **Dev server memory** *(S, note)*: after about 30 minutes of compiling every dashboard route in development mode, the dev server can run out of memory (6 GB heap). Restart it between long test runs; production builds are not affected.
+- **Dev server memory** *(S, note)*: after about 30 minutes of compiling every dashboard route in development mode, the dev server can run out of memory (6 GB heap). Restart it between long test runs, or use `npm run fast` (production mode) for demos; production builds are not affected.
 - **CSP** *(M, optional)*: `script-src` still allows `'unsafe-inline'` (needed by Next.js without nonces); nonces would make it stricter.
 - **OPS-03** *(S)*: `@stripe/stripe-js` and `@deepgram/sdk` are installed but unused (Stripe uses its hosted checkout; Deepgram is called directly). Remove them or note why they stay.
 - **OPS-10** *(S)*: the end-to-end and demo scripts still run on PGlite with retries. Point them at a real local Postgres for stable runs.

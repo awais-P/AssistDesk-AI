@@ -21,6 +21,11 @@ export function speakableText(text: string) {
 
 /** Shortest phrase sent on its own: very short pieces make the voice sound choppy. */
 const MIN_PHRASE = 24;
+/**
+ * The first phrase of a reply may be shorter: "Sure, I can help." is spoken at once instead
+ * of waiting for more text, which is what the caller notices most (time to first audio).
+ */
+const MIN_FIRST_PHRASE = 8;
 /** Longest wait for a sentence end before sending anyway (long run-on sentences). */
 const MAX_PHRASE = 180;
 
@@ -28,9 +33,11 @@ const MAX_PHRASE = 180;
  * Collects streamed text and hands out speakable phrases as soon as a sentence or clause
  * is complete, so speech starts before the model has finished (FE-8). Phrases end at
  * ". ! ?" (or ", ; :" once long enough); `finish()` returns whatever is left.
+ * With `quickStart`, the first phrase may be as short as a few words.
  */
-export function createPhraseChunker() {
+export function createPhraseChunker({ quickStart = false }: { quickStart?: boolean } = {}) {
   let pending = "";
+  let sentAny = false;
 
   const take = (end: number) => {
     const phrase = pending.slice(0, end);
@@ -44,9 +51,10 @@ export function createPhraseChunker() {
       const phrases: string[] = [];
 
       while (pending.length > 0) {
+        const min = quickStart && !sentAny ? MIN_FIRST_PHRASE : MIN_PHRASE;
         // A sentence end followed by a space (the next sentence has started).
-        const sentence = /[.!?…](?=\s)/.exec(pending.slice(MIN_PHRASE - 1));
-        let end = sentence ? sentence.index + MIN_PHRASE : -1;
+        const sentence = /[.!?…](?=\s)/.exec(pending.slice(min - 1));
+        let end = sentence ? sentence.index + min : -1;
 
         if (end === -1 && pending.length > MAX_PHRASE) {
           // No sentence end yet: cut after the last clause mark, or the last space.
@@ -63,6 +71,7 @@ export function createPhraseChunker() {
 
         if (phrase) {
           phrases.push(phrase);
+          sentAny = true;
         }
       }
 
@@ -76,6 +85,7 @@ export function createPhraseChunker() {
     /** Forget everything (the caller interrupted). */
     reset() {
       pending = "";
+      sentAny = false;
     },
   };
 }

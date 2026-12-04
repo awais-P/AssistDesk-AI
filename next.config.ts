@@ -43,7 +43,28 @@ const nextConfig: NextConfig = {
   // own folder. Two `next dev` servers sharing .next overwrite each other's files and break pages.
   distDir: process.env.NEXT_DIST_DIR || ".next",
   devIndicators: false,
-  serverExternalPackages: ["unpdf", "mammoth"],
+  // The app lives inside a bigger folder that has its own package-lock.json (testenv, report
+  // tooling). Without this, Turbopack takes that folder as the project root and watches all of it.
+  turbopack: { root: process.cwd() },
+  // Server-only libraries are loaded from node_modules at runtime instead of being compiled
+  // into every route that uses them: much less to compile in development and a smaller build.
+  serverExternalPackages: [
+    "unpdf",
+    "mammoth",
+    "word-extractor",
+    "@langchain/core",
+    "@langchain/langgraph",
+    "@langchain/openai",
+    "@pinecone-database/pinecone",
+    "stripe",
+    "imapflow",
+    "mailparser",
+    "nodemailer",
+    "pg",
+    "@prisma/adapter-pg",
+    "bcryptjs",
+    "undici",
+  ],
   async headers() {
     return [
       { source: "/:path*", headers: commonHeaders },

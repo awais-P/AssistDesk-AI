@@ -51,6 +51,12 @@ test("UI-VOI-02 a real call: spoken question, spoken answer, time to the first a
     }
   });
 
+  // The widget's own breakdown of the first-audio time (printed with the result).
+  const breakdown: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().startsWith("[voice] first audio")) breakdown.push(message.text());
+  });
+
   await page.goto(`/widget/${WIDGET_ID}`, { referer: EMBEDDING_PAGE });
   await waitForHydration(page);
   await page.getByRole("button", { name: "Call the assistant" }).click();
@@ -61,7 +67,7 @@ test("UI-VOI-02 a real call: spoken question, spoken answer, time to the first a
   await expect.poll(() => firstAudio.length, { timeout: 30_000 }).toBeGreaterThan(0);
   const transcript = await panel.getByRole("list", { name: "Call transcript" }).innerText();
   test.info().annotations.push({ type: "first audio", description: `${firstAudio[0]} ms` }, { type: "transcript", description: transcript.replace(/\s+/g, " ") });
-  console.log(`[UI-VOI-02] first audio after ${firstAudio[0]} ms\n${transcript}`);
+  console.log(`[UI-VOI-02] first audio after ${firstAudio[0]} ms ${breakdown[0] ?? ""}\n${transcript}`);
 
   await panel.getByRole("button", { name: "End the call" }).click();
   await expect(panel.getByText("Call ended")).toBeVisible();

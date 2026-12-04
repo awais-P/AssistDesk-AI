@@ -29,9 +29,6 @@ export const metadata: Metadata = {
     shortcut: "/icon.svg",
     apple: "/icon.svg",
   },
-  alternates: {
-    canonical: "/",
-  },
   openGraph: {
     title: "AssistDesk — AI-Native Customer Support Platform",
     description:

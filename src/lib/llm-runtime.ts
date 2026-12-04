@@ -70,6 +70,12 @@ export const CUSTOM_PROVIDER_TIMEOUT_MS = 20_000;
 const MANAGED_CHAIN_BUDGET_MS = 25_000;
 const MANAGED_CALL_TIMEOUT_MS = 12_000;
 const MAX_HISTORY_TURNS = 12;
+/**
+ * Voice calls answer in a sentence or two, so they need less to read: a shorter prompt
+ * gets the first word back sooner, and the caller hears it sooner.
+ */
+const VOICE_HISTORY_TURNS = 6;
+const VOICE_MAX_PASSAGES = 3;
 
 const channelFormatting: Record<ReplyChannel, string> = {
   WEB_WIDGET: "You are replying inside a website chat widget. Short Markdown (bold, lists, links) is fine.",
@@ -78,7 +84,7 @@ const channelFormatting: Record<ReplyChannel, string> = {
   WHATSAPP: "You are replying on WhatsApp. Use plain text with *bold* sparingly. No Markdown links, headings or tables.",
   EMAIL: "You are writing an email reply. Use plain text paragraphs, no Markdown.",
   VOICE:
-    "You are speaking on a voice call; your words are read aloud. Answer in one to three short, natural spoken sentences. No Markdown, lists, links, emojis or symbols. Say numbers, prices and times the way a person would say them. If the answer is long, give the key point and offer more detail.",
+    "You are speaking on a voice call; your words are read aloud. Start with a short first sentence of a few words (the caller hears it while you finish), then answer in one or two more short, natural spoken sentences. No Markdown, lists, links, emojis or symbols. Say numbers, prices and times the way a person would say them. If the answer is long, give the key point and offer more detail.",
 };
 
 /** Context from Module 5's memory: what we know about the customer and this chat. */
@@ -164,6 +170,7 @@ export async function buildPrompt({
   const knowledgeBlock =
     confidentMatches.length > 0
       ? confidentMatches
+          .slice(0, channel === "VOICE" ? VOICE_MAX_PASSAGES : confidentMatches.length)
           .map((match, index) => `[Source ${index + 1}: ${match.title}]\n${match.excerpt}`)
           .join("\n\n")
       : sources.length === 0
@@ -187,7 +194,7 @@ export async function buildPrompt({
 
   const priorTurns = history
     .filter((turn) => turn.content.trim())
-    .slice(-MAX_HISTORY_TURNS);
+    .slice(-(channel === "VOICE" ? VOICE_HISTORY_TURNS : MAX_HISTORY_TURNS));
 
   const finalUserTurn = attachmentOnly
     ? `<customer_message>\n${question}\n</customer_message>\n\nThe customer sent only an attachment without typing a question. Briefly acknowledge the attachment and ask how you can help them with it. Never invent facts, policies, prices or details you cannot see.`

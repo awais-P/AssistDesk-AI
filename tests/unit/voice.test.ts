@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildPrompt } from "@/src/lib/llm-runtime";
-import { isVoiceConfigured, mintVoiceToken, voiceConnectionUrls } from "@/src/lib/voice";
+import { VOICE_ACKNOWLEDGEMENTS, isVoiceConfigured, mintVoiceToken, voiceAcknowledgements, voiceConnectionUrls } from "@/src/lib/voice";
 import { createPhraseChunker, pcm16ToFloat32, speakableText } from "@/src/lib/voice-text";
 
 afterEach(() => {
@@ -74,7 +74,7 @@ describe("UT-67 voice channel (M6 FE-6..8, FR-16.6)", () => {
     expect(Object.fromEntries(listen.searchParams)).toMatchObject({
       model: "nova-3",
       interim_results: "true",
-      endpointing: "300",
+      endpointing: "200",
       utterance_end_ms: "1000",
       vad_events: "true",
     });
@@ -94,5 +94,57 @@ describe("UT-67 voice channel (M6 FE-6..8, FR-16.6)", () => {
 
     expect(prompt.system).toContain("You are speaking on a voice call");
     expect(prompt.system).toContain("No Markdown");
+    // A short first sentence reaches the caller's ear sooner.
+    expect(prompt.system).toContain("Start with a short first sentence");
+  });
+
+  it("UT-67.07 the first phrase of a reply may be short, so speech starts sooner; later ones wait for a full phrase", () => {
+    const quick = createPhraseChunker({ quickStart: true });
+    expect(quick.push("Sure, I can help. Your order ")).toEqual(["Sure, I can help."]);
+    // After the first phrase, very short sentences wait again (no choppy voice).
+    expect(quick.push("shipped. It ")).toEqual([]);
+    expect(quick.finish()).toBe("Your order shipped. It");
+
+    // After an interruption the next reply starts quickly again.
+    quick.push("Okay. ");
+    quick.reset();
+    expect(quick.push("Yes, done. Anything else ")).toEqual(["Yes, done."]);
+
+    // Without quickStart (the default) the first phrase also needs a full phrase.
+    expect(createPhraseChunker().push("Sure, I can help. Your order ")).toEqual([]);
+  });
+
+  it("UT-67.09 the quick acknowledgements are rendered once as raw speech and reused by every call", async () => {
+    vi.stubEnv("DEEPGRAM_API_KEY", "");
+    expect(await voiceAcknowledgements()).toEqual([]);
+
+    vi.stubEnv("DEEPGRAM_API_KEY", "fake-deepgram-key-for-tests");
+    globalThis.assistdeskVoiceAcks = undefined;
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("offline"));
+    // A failure isn't kept: the next call tries again.
+    await expect(voiceAcknowledgements()).rejects.toThrow("offline");
+    fetch.mockImplementation(async () => new Response(new Uint8Array([1, 0, 2, 0])));
+
+    const first = await voiceAcknowledgements();
+    expect(first.map((clip) => clip.text)).toEqual(VOICE_ACKNOWLEDGEMENTS);
+    expect(first[0].audio).toBe(Buffer.from([1, 0, 2, 0]).toString("base64"));
+    const [url, init] = fetch.mock.calls.at(-1) as [string, RequestInit];
+    expect(new URL(url).searchParams.get("container")).toBe("none"); // raw PCM, played as is
+    expect((init.headers as Record<string, string>).Authorization).toBe("Token fake-deepgram-key-for-tests");
+
+    const calls = fetch.mock.calls.length;
+    expect(await voiceAcknowledgements()).toBe(first);
+    expect(fetch.mock.calls.length).toBe(calls);
+    globalThis.assistdeskVoiceAcks = undefined;
+  });
+
+  it("UT-67.08 the pause that ends the caller's turn can be tuned, within safe bounds", () => {
+    const endpointing = () => new URL(voiceConnectionUrls().listenUrl).searchParams.get("endpointing");
+    vi.stubEnv("ASSISTDESK_VOICE_ENDPOINTING_MS", "300");
+    expect(endpointing()).toBe("300");
+    vi.stubEnv("ASSISTDESK_VOICE_ENDPOINTING_MS", "10");
+    expect(endpointing()).toBe("200");
+    vi.stubEnv("ASSISTDESK_VOICE_ENDPOINTING_MS", "fast");
+    expect(endpointing()).toBe("200");
   });
 });

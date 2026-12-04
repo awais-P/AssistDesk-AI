@@ -32,7 +32,7 @@
 | M3 Subscription & payment | ≈ 82% | Live Stripe test run; tax and other currencies |
 | M4 Monitoring & analytics | ≈ 89% | Speed on large data never measured; three SRS definitions implemented differently (documented) |
 | M5 Real-time context & sessions | ≈ 91% | One server only (in-memory live updates); email OTP before linking a visitor |
-| M6 LLM management & fast inference | ≈ 80% | Voice reply 1.1–2.8 s against the 0.5 s target |
+| M6 LLM management & fast inference | ≈ 82% | Since 5 Dec the caller hears an acknowledgement ~0.43 s after speaking; the answer itself starts 1.3–1.5 s after (free tiers) against the 0.5 s target |
 | M7 User dashboard | ≈ 96% | Advanced ticket filter panel; profile avatar |
 | M8 Lead generation | ≈ 96% | — (optional two-way CRM sync) |
 | M9 Support escalation | ≈ 93% | Skill-based routing (optional) |

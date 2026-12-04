@@ -4,7 +4,7 @@ import { normalizeEmail, normalizePhone, resolveContact } from "@/src/lib/contac
 import { prisma } from "@/src/lib/prisma";
 import { RATE_LIMITS, consumeRateLimit, getRequestIp, hashClientIp, tooManyRequests } from "@/src/lib/rate-limit";
 import { closeSession, recordSessionEvent, startSession } from "@/src/lib/session-lifecycle";
-import { isVoiceConfigured, mintVoiceToken, voiceConnectionUrls } from "@/src/lib/voice";
+import { VOICE_SAMPLE_RATE, isVoiceConfigured, mintVoiceToken, voiceAcknowledgements, voiceConnectionUrls } from "@/src/lib/voice";
 import { loadWidgetSession, readWidgetSessionToken, serializeWidgetSession } from "@/src/lib/widget-session";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +35,7 @@ const tokenFailed = () =>
  *   start   → a new VOICE conversation for this visitor (same customer as their chat) and
  *             a short-lived Deepgram token + addresses for speech-to-text and speech
  *   token   → a fresh token for the open call (to reconnect speech)
+ *   acks    → short spoken acknowledgements ("Okay.") played while a slow answer is on its way
  *   metrics → the time from the end of the caller's speech to the first audio of a reply
  *   end     → the caller hung up
  * The caller's words then go through POST …/messages with the call's session token.
@@ -144,6 +145,19 @@ export async function POST(request: Request, context: VoiceRouteContext) {
     } catch (error) {
       console.error("[voice] Could not renew a call token:", error);
       return tokenFailed();
+    }
+  }
+
+  if (action === "acks") {
+    try {
+      return NextResponse.json(
+        { sampleRate: VOICE_SAMPLE_RATE, clips: await voiceAcknowledgements() },
+        { headers: { "Cache-Control": "private, max-age=3600" } },
+      );
+    } catch (error) {
+      console.error("[voice] Could not render the acknowledgements:", error);
+      // The call works without them.
+      return NextResponse.json({ sampleRate: VOICE_SAMPLE_RATE, clips: [] });
     }
   }
 

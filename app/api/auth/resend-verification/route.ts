@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     return tooManyRequests(limit, "Too many requests. Please try again later.");
   }
 
-  const body = (await request.json().catch(() => ({}))) as ResendPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as ResendPayload;
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
 
   if (!email || !isValidEmail(email)) {

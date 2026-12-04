@@ -100,7 +100,7 @@ export async function POST(request: Request) {
 
   }
 
-  const body = (await request.json().catch(() => ({}))) as InboxPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as InboxPayload;
   const name = body.name?.trim();
   const emailPrefix = body.emailPrefix ? cleanPrefix(body.emailPrefix) : "";
 

@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as CreateLeadPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as CreateLeadPayload;
   const { workspaceId } = session.user;
   const sessionId = text(body.sessionId, 40) || null;
   const chat = sessionId

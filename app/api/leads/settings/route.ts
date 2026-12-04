@@ -55,7 +55,7 @@ export async function PATCH(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as SettingsPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as SettingsPayload;
   const data: { leadNotifyEmails?: string[]; leadSlackWebhookUrl?: string | null; autoCaptureLeads?: boolean } = {};
 
   if (body.notifyEmails !== undefined) {

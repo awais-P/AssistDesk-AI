@@ -20,7 +20,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as { ids?: unknown; all?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { ids?: unknown; all?: unknown };
   const ids =
     body.all === true
       ? "all"

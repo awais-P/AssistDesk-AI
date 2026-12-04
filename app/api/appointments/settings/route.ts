@@ -22,7 +22,7 @@ export async function PUT(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as { slotMinutes?: unknown; daysAhead?: unknown; days?: unknown; start?: unknown; end?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { slotMinutes?: unknown; daysAhead?: unknown; days?: unknown; start?: unknown; end?: unknown };
   const slotMinutes = Number(body.slotMinutes);
   const daysAhead = Number(body.daysAhead);
   const days = Array.isArray(body.days) ? [...new Set(body.days.map(Number))].filter((day) => Number.isInteger(day) && day >= 1 && day <= 7).sort() : [];

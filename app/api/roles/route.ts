@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     return forbidden;
   }
 
-  const parsed = parseCustomRoleInput((await request.json().catch(() => ({}))) as Record<string, unknown>);
+  const parsed = parseCustomRoleInput(((await request.json().catch(() => ({}))) ?? {}) as Record<string, unknown>);
 
   if ("error" in parsed) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });

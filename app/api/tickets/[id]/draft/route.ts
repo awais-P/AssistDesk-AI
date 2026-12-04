@@ -60,7 +60,7 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as TicketDraftPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as TicketDraftPayload;
   const instructions = typeof body.prompt === "string" ? body.prompt.trim() : "";
   const promptTemplateId =
     typeof body.promptTemplateId === "string" ? body.promptTemplateId.trim() : "";

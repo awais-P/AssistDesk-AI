@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as { ids?: unknown; reviewed?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { ids?: unknown; reviewed?: unknown };
   const ids = Array.isArray(body.ids)
     ? [...new Set(body.ids.filter((id): id is string => typeof id === "string" && id.length <= 40))].slice(0, MAX_IDS)
     : [];

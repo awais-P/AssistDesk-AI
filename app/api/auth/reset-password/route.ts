@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     return tooManyRequests(limit, "Too many requests. Please try again later.");
   }
 
-  const body = (await request.json().catch(() => ({}))) as ResetPasswordPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as ResetPasswordPayload;
   const token = typeof body.token === "string" ? body.token.trim() : "";
   const password = typeof body.password === "string" ? body.password : "";
 

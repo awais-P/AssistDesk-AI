@@ -20,7 +20,7 @@ type LoginPayload = {
 };
 
 export async function POST(request: Request) {
-  const body = (await request.json().catch(() => ({}))) as LoginPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as LoginPayload;
   const identifier = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
 

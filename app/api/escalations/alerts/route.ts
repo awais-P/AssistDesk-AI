@@ -87,7 +87,7 @@ export async function PATCH(request: Request) {
   }
 
   const { workspaceId } = session.user;
-  const body = (await request.json().catch(() => ({}))) as AlertPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as AlertPayload;
   const data: {
     escalationNotifyEmails?: string[];
     escalationSlackWebhookUrl?: string | null;

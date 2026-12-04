@@ -18,6 +18,28 @@ Entry template:
 
 ---
 
+## 2026-12-04 — Final cross-check: fixes after merging the 2 Dec backlog work
+**Module:** M1, M2, M5, M7, M8, cross-cutting security   **Author:** Claude (with Muhammad Awais)
+**Files:** `middleware.ts`, `src/lib/rate-limit.ts`, `src/lib/chatbot-widget.ts`, `app/widget/[widgetId]/page.tsx`, `app/api/widget/[widgetId]/messages/route.ts`, `src/components/widget/chatbot-widget-client.tsx`, `src/components/dashboard/chatbot-configuration-workspace.tsx`, `src/components/setup/setup-wizard.tsx`, `app/api/knowledge-sources/[id]/route.ts`, `src/lib/lead-list.ts`, 52 route handlers under `app/api` (request body guard), `scripts/e2e/e2e-all.mjs`; tests `tests/unit/final-fixes.test.ts` (UT-77), `tests/integration/final-fixes.int.ts` (IT-37), `tests/unit/middleware.test.ts` (UT-63.04), `tests/ui/setup-wizard.spec.ts`
+
+Every claim in the 1–2 Dec entries was checked in the code (all present); these defects were found and fixed:
+
+**Fixed:**
+- **SEC-21 (rate limits):** `CF-Connecting-IP`, `Fly-Client-IP` and similar headers were trusted from any client, so anyone could pick their own sign-up/login rate-limit bucket. They are now used only when `ASSISTDESK_CLIENT_IP_HEADER` names one (behind a CDN); otherwise the rightmost `X-Forwarded-For` hop is used (UT-77).
+- **FR-6.8:** the new "pill" style for system messages in the widget never showed, because an older branch caught them first.
+- **FR-15.1:** the unsaved-changes warning on chatbot settings kept firing after a save and ignored six fields; it now compares every field with the last saved values. In the setup wizard it warned on every reload after step 1; it now warns only for edits on the current step that weren't saved yet.
+- **SEC-35:** the Confirm/Cancel buttons are offered only while the AI handles the chat (not after a human took over), and disappear once pressed (IT-37.01).
+- **Audit log:** a widget used from a site that isn't allowed was audited on every anonymous page load; it is now recorded at most once an hour per chatbot and site (IT-37.02).
+- **BUG-15:** a JSON body of `null` crashed 52 route handlers with a 500; they now treat it as an empty body (IT-37.03). The knowledge-source PATCH refuses a non-string `agentId` with a 400 (IT-37.04).
+- **UI-41:** the lead CSV export sorts by a unique last key, so 2,000-row batches can't repeat or skip a lead.
+- **Dashboard access:** signed-out visitors to `/dashboard/*` now get a real 307 redirect to `/login` from the middleware, before any page or loading skeleton is rendered (before, the redirect was streamed inside a 200 page) (UT-63.04).
+
+**Updated tests:** the setup-wizard browser tests and the end-to-end script follow the email verification link after sign-up (SEC-21) and verify invited users (SEC-17); the end-to-end script uses the current default model.
+
+**Results (4 Dec):** typecheck 0 errors; lint 0 errors (5 warnings); unit 411/411; integration 212/212 (+1 opt-in skipped); end-to-end 133/133; browser 93 tests: every spec passes on a fresh database (the takeover tests can need their automatic retry). See VERIFICATION_REPORT §0.
+
+---
+
 ## 2026-12-02 (pass 2) — Remaining M1/M2/M4/M5/M7/M8 UX, validation & API hardening (UI-39, UI-41, UI-42, FR-11.1, SEC-35, FR-2/4, FR-6.8, FR-15.1, USE-2, UI-23, BUG-15)
 **Module:** M1, M2, M4, M5, M7, M8 & API Input Validation   **Author:** Ahmed Mujtaba
 **Files:**

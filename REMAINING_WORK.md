@@ -1,6 +1,6 @@
 # AssistDesk: Remaining Work
 
-> **Updated:** 2 Dec 2026 · **Overall progress:** ≈ 93% (equal weight of the 11 modules)
+> **Updated:** 4 Dec 2026 · **Overall progress:** ≈ 89% (equal weight of the 11 modules; see VERIFICATION_REPORT §0)
 > This file lists **only what is still open**. Everything finished is in [CHANGELOG.md](CHANGELOG.md) (newest first) and the evidence is in [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md).
 
 ---
@@ -18,7 +18,7 @@
   - unit: `npm test`;
   - integration (needs a throwaway database): `npm run test:integration`;
   - browser: `npm run demo`, then `npm run test:ui`.
-- **Test IDs:** the next free IDs are **UT-77** (unit) and **IT-37** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
+- **Test IDs:** the next free IDs are **UT-78** (unit) and **IT-38** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
 - **Git:**
   - work on your own branch and push only when asked;
   - `main` gets one squashed commit without the project docs.
@@ -52,12 +52,10 @@
 
 1. **Final report and slide deck** *(in progress, L)*. The build scripts are in `testenv/report` and the test results in `testenv/testing`.
    - Done:
-     - unit and integration results re-run on 21 Nov (384/384; 204 passed, 1 skipped);
+     - unit, integration and end-to-end results re-run on 4 Dec and saved in `testenv/testing/results` (411/411; 212/212 + 1 skipped; 133/133);
      - the October results kept in `testing/results-60`.
    - Left:
-     1. Run the full browser suite (`npm run test:ui`; it needs about 3 GB of free memory) and copy `test-results/ui-results.json` to `testing/results/ui.json`.
-     2. Run `node scripts/e2e/e2e-all.mjs` and copy its results.
-     3. Run `python testing/collect_results.py`.
+     1. Re-run the browser suite **in two halves with a fresh test database for each** (a single 25-minute run crashes PGlite, OPS-10), merge the two `test-results/ui-results.json` files into `testing/results/ui.json`, then run `python testing/collect_results.py`.
      4. Draw the new diagrams in `report/diagrams`:
         - updated conceptual and layered diagrams;
         - a class diagram of the entities added after 60%;
@@ -169,6 +167,8 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 ## 5. Cross-cutting work
 
 ### 5.1 Operations and tooling
+- **Dev server memory** *(S, note)*: after about 30 minutes of compiling every dashboard route in development mode, the dev server can run out of memory (6 GB heap). Restart it between long test runs; production builds are not affected.
+- **CSP** *(M, optional)*: `script-src` still allows `'unsafe-inline'` (needed by Next.js without nonces); nonces would make it stricter.
 - **OPS-03** *(S)*: `@stripe/stripe-js` and `@deepgram/sdk` are installed but unused (Stripe uses its hosted checkout; Deepgram is called directly). Remove them or note why they stay.
 - **OPS-10** *(S)*: the end-to-end and demo scripts still run on PGlite with retries. Point them at a real local Postgres for stable runs.
 

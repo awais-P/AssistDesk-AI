@@ -208,7 +208,8 @@ export const MAX_EXPORT_ROWS = 50_000;
 /** FE-4: export of the filtered lead list, one column per custom field. Batched so exports > 5,000 rows succeed. */
 export async function exportLeadsCsv(workspaceId: string, filters: LeadFilters, currentUserId: string) {
   const where = buildLeadWhere(workspaceId, filters, currentUserId);
-  const sortOrder = orderBy(filters);
+  // A unique last key keeps offset paging stable across export batches.
+  const sortOrder = [...orderBy(filters), { id: "asc" as const }];
   const leads: LeadListItem[] = [];
 
   while (leads.length < MAX_EXPORT_ROWS) {

@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     return tooManyRequests(limit, "Too many requests. Please try again later.");
   }
 
-  const body = (await request.json().catch(() => ({}))) as ForgotPasswordPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as ForgotPasswordPayload;
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
 
   if (!email || !isValidEmail(email)) {

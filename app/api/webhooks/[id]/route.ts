@@ -39,7 +39,7 @@ export async function PATCH(request: Request, context: WebhookRouteContext) {
     return NextResponse.json({ error: "Webhook not found." }, { status: 404 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as EndpointPatch;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as EndpointPatch;
   const data: { name?: string; url?: string; events?: string[]; isActive?: boolean } = {};
 
   if (body.name !== undefined) {

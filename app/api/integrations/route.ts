@@ -182,7 +182,7 @@ export async function POST(request: Request) {
 
   }
 
-  const body = (await request.json().catch(() => ({}))) as IntegrationPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as IntegrationPayload;
   const type = (body.type || "EMAIL") as IntegrationTypeValue;
   const name = body.name?.trim();
 

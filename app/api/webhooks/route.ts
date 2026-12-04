@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as EndpointPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as EndpointPayload;
   const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
   const events = parseEvents(body.events) ?? (body.events === undefined ? ["lead.created", "lead.updated"] : null);
 

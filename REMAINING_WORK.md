@@ -1,6 +1,6 @@
 # AssistDesk: Remaining Work
 
-> **Updated:** 5 Dec 2026 · **Overall progress:** ≈ 97% (equal weight of the 11 modules)
+> **Updated:** 6 Dec 2026 · **Overall progress:** ≈ 95% (equal weight of the 11 modules: the average of the table below)
 > This file lists **only what is still open**. Everything finished is in [CHANGELOG.md](CHANGELOG.md) (newest first) and the evidence is in [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md).
 
 ---
@@ -18,7 +18,7 @@
   - unit: `npm test`;
   - integration (needs a throwaway database): `npm run test:integration`;
   - browser: `npm run demo`, then `npm run test:ui`.
-- **Test IDs:** the next free IDs are **UT-81** (unit) and **IT-41** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
+- **Test IDs:** the next free IDs are **UT-87** (unit) and **IT-42** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
 - **Git:**
   - work on your own branch and push only when asked;
   - `main` gets one squashed commit without the project docs.
@@ -39,7 +39,7 @@
 | M3 Subscription & payment | ≈ 90% | One run with live Stripe test keys; tax and currencies |
 | M4 Monitoring & analytics | ≈ 89% | Speed never measured on big data; SRS latency definition diff |
 | M5 Real-time context & sessions | ≈ 99% | Core backlog complete |
-| M6 LLM management & fast inference | ≈ 88% | Voice answers take 1.1–2.8 s; the target is under 0.5 s |
+| M6 LLM management & fast inference | ≈ 88% | Caller hears an acknowledgement ~0.43 s after speaking; the answer itself 1.3–1.5 s (target 0.5 s) |
 | M7 User dashboard | ≈ 99% | Core backlog complete |
 | M8 Lead generation | ≈ 96% | Optional CRM two-way sync |
 | M9 Support escalation | ≈ 99% | Core backlog complete |

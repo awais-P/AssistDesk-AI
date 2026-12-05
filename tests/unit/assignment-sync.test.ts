@@ -10,7 +10,7 @@ import { listEscalations, viewFilter } from "@/src/lib/escalation-queries";
 import { prisma } from "@/src/lib/prisma";
 import { processIncomingTicket } from "@/src/lib/ticket-workflow";
 
-describe("Synced assignment system & automatic ticket assignment", () => {
+describe("UT-83 Synced assignment system & automatic ticket assignment", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -19,7 +19,7 @@ describe("Synced assignment system & automatic ticket assignment", () => {
     vi.restoreAllMocks();
   });
 
-  it("syncAssignmentFromTicket accepts open escalations, backfills session leads, and reverts on unassign", async () => {
+  it("UT-83.01 syncAssignmentFromTicket accepts open escalations, backfills session leads, and reverts on unassign", async () => {
     vi.spyOn(prisma.escalation, "findMany").mockResolvedValue([
       {
         id: "esc_1",
@@ -76,7 +76,7 @@ describe("Synced assignment system & automatic ticket assignment", () => {
     });
   });
 
-  it("syncAssignmentFromEscalation syncs direct ticket, unassigned session leads, and session-created tickets", async () => {
+  it("UT-83.02 syncAssignmentFromEscalation syncs direct ticket, unassigned session leads, and session-created tickets", async () => {
     const ticketUpdateManySpy = vi
       .spyOn(prisma.ticket, "updateMany")
       .mockResolvedValue({ count: 1 } as never);
@@ -113,7 +113,7 @@ describe("Synced assignment system & automatic ticket assignment", () => {
     });
   });
 
-  it("syncAssignmentFromLead backfills unassigned session escalations and tickets without overwriting existing owners", async () => {
+  it("UT-83.03 syncAssignmentFromLead backfills unassigned session escalations and tickets without overwriting existing owners", async () => {
     const escUpdateManySpy = vi
       .spyOn(prisma.escalation, "updateMany")
       .mockResolvedValue({ count: 1 } as never);
@@ -155,7 +155,7 @@ describe("Synced assignment system & automatic ticket assignment", () => {
     });
   });
 
-  it("findActiveSessionEscalationAssignee returns the current open escalation assignee", async () => {
+  it("UT-83.04 findActiveSessionEscalationAssignee returns the current open escalation assignee", async () => {
     vi.spyOn(prisma.escalation, "findFirst").mockResolvedValue({
       assigneeId: "usr_live",
     } as never);
@@ -175,7 +175,7 @@ describe("Synced assignment system & automatic ticket assignment", () => {
     ).toBeNull();
   });
 
-  it("processIncomingTicket assigns ticket via case-insensitive assign-to rule and skips AI reply when skipAiReply=true", async () => {
+  it("UT-83.05 processIncomingTicket assigns ticket via case-insensitive assign-to rule and skips AI reply when skipAiReply=true", async () => {
     vi.spyOn(prisma.ticket, "findUnique").mockResolvedValue({
       id: "tkt_auto_1",
       workspaceId: "ws_1",
@@ -268,7 +268,7 @@ describe("Synced assignment system & automatic ticket assignment", () => {
     ).toBe(false);
   });
 
-  it("supports assigning multiple team members to an escalation and querying Mine/serialized assignees", async () => {
+  it("UT-83.06 supports assigning multiple team members to an escalation and querying Mine/serialized assignees", async () => {
     expect(viewFilter("mine", "usr_2")).toEqual({
       status: { in: ["PENDING", "ACCEPTED"] },
       OR: [{ assigneeId: "usr_2" }, { assigneeIds: { has: "usr_2" } }],

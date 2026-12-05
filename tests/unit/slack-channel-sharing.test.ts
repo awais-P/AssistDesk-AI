@@ -38,7 +38,7 @@ async function mockAdminSession() {
   } as never);
 }
 
-describe("cross-channel Slack webhook sharing (Leads <-> Escalations)", () => {
+describe("UT-86 cross-channel Slack webhook sharing (Leads <-> Escalations)", () => {
   beforeEach(() => {
     cookieStore.clear();
     vi.restoreAllMocks();
@@ -51,7 +51,7 @@ describe("cross-channel Slack webhook sharing (Leads <-> Escalations)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("slackWebhooksMatch compares independently encrypted copies of the same URL", () => {
+  it("UT-86.01 slackWebhooksMatch compares independently encrypted copies of the same URL", () => {
     const url = "https://hooks.slack.com/services/T123/B456/secret789";
     const first = encryptSecret(url);
     const second = encryptSecret(url);
@@ -62,7 +62,7 @@ describe("cross-channel Slack webhook sharing (Leads <-> Escalations)", () => {
     expect(slackWebhooksMatch(first, null)).toBe(false);
   });
 
-  it("GET /api/escalations/alerts surfaces the saved Leads Slack webhook as masked preview", async () => {
+  it("UT-86.02 GET /api/escalations/alerts surfaces the saved Leads Slack webhook as masked preview", async () => {
     await mockAdminSession();
     const leadsUrl = "https://hooks.slack.com/services/T111/B222/abc123";
     vi.spyOn(prisma.workspaceSetting, "findUnique").mockResolvedValue({
@@ -89,7 +89,7 @@ describe("cross-channel Slack webhook sharing (Leads <-> Escalations)", () => {
     expect(JSON.stringify(body)).not.toContain("T111/B222");
   });
 
-  it("PATCH /api/escalations/alerts copies the Leads Slack webhook in one click and rejects when Leads has none", async () => {
+  it("UT-86.03 PATCH /api/escalations/alerts copies the Leads Slack webhook in one click and rejects when Leads has none", async () => {
     await mockAdminSession();
     const leadsUrl = "https://hooks.slack.com/services/T111/B222/abc123";
     const row = {
@@ -144,7 +144,7 @@ describe("cross-channel Slack webhook sharing (Leads <-> Escalations)", () => {
     expect(body.settings.slackMatchesOther).toBe(true);
   });
 
-  it("GET and PATCH /api/leads/settings surface and copy the Escalations Slack webhook in one click", async () => {
+  it("UT-86.04 GET and PATCH /api/leads/settings surface and copy the Escalations Slack webhook in one click", async () => {
     await mockAdminSession();
     const escUrl = "https://hooks.slack.com/services/T999/B888/xyz789";
     const row = {

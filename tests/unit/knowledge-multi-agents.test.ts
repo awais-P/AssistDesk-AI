@@ -50,7 +50,7 @@ async function mockManagerSession() {
   } as never);
 }
 
-describe("Knowledge source multi-agent attachment", () => {
+describe("UT-84 Knowledge source multi-agent attachment", () => {
   beforeEach(() => {
     cookieStore.clear();
     vi.restoreAllMocks();
@@ -62,7 +62,7 @@ describe("Knowledge source multi-agent attachment", () => {
     vi.unstubAllEnvs();
   });
 
-  it("parses agentIds from JSON arrays, FormData entries, and legacy single agentId", () => {
+  it("UT-84.01 parses agentIds from JSON arrays, FormData entries, and legacy single agentId", () => {
     expect(parseJsonAgentIds(["ag_1", "ag_2", "ag_1"])).toEqual({
       provided: true,
       agentIds: ["ag_1", "ag_2"],
@@ -92,7 +92,7 @@ describe("Knowledge source multi-agent attachment", () => {
     });
   });
 
-  it("serializes deduped multi-agent list while keeping legacy fields populated", () => {
+  it("UT-84.02 serializes deduped multi-agent list while keeping legacy fields populated", () => {
     const serialized = withSerializedKnowledgeAgents({
       id: "src_1",
       title: "Refund policy",
@@ -113,7 +113,7 @@ describe("Knowledge source multi-agent attachment", () => {
     expect("agentLinks" in serialized).toBe(false);
   });
 
-  it("POST /api/knowledge-sources creates a source with multiple agents and rejects invalid agent ids", async () => {
+  it("UT-84.03 POST /api/knowledge-sources creates a source with multiple agents and rejects invalid agent ids", async () => {
     await mockManagerSession();
     vi.spyOn(prisma.workspace, "findUnique").mockResolvedValue(null);
     vi.spyOn(prisma.subscription, "findUnique").mockResolvedValue(null);
@@ -205,7 +205,7 @@ describe("Knowledge source multi-agent attachment", () => {
     ]);
   });
 
-  it("PATCH /api/knowledge-sources/[id] supports multi-agent replace, attachAgentId, and detachAgentId", async () => {
+  it("UT-84.04 PATCH /api/knowledge-sources/[id] supports multi-agent replace, attachAgentId, and detachAgentId", async () => {
     await mockManagerSession();
     const state = {
       id: "src_1",
@@ -314,7 +314,7 @@ describe("Knowledge source multi-agent attachment", () => {
     expect([...replaceBody.knowledgeSource.agentIds].sort()).toEqual(["ag_1", "ag_2"]);
   });
 
-  it("loadAgentKnowledgeSources queries both legacy agentId and KnowledgeSourceAgent links", async () => {
+  it("UT-84.05 loadAgentKnowledgeSources queries both legacy agentId and KnowledgeSourceAgent links", async () => {
     const findManySpy = vi.spyOn(prisma.knowledgeSource, "findMany").mockResolvedValue([] as never);
     await loadAgentKnowledgeSources("ag_2");
 

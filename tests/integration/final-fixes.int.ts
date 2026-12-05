@@ -44,8 +44,8 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-describe("IT-37 final cross-check fixes", () => {
-  it("IT-37.01 SEC-35: Confirm/Cancel is offered only while the AI handles the chat, not after a human took over", async () => {
+describe("IT-41 final cross-check fixes", () => {
+  it("IT-41.01 SEC-35: Confirm/Cancel is offered only while the AI handles the chat, not after a human took over", async () => {
     const token = `widget-session-final-${suffix}`;
     const session = await prisma.chatSession.create({
       data: { workspaceId, chatbotId: chatbot.id, channel: "WEB_WIDGET", status: "ACTIVE", sessionTokenHash: hashWidgetSessionToken(token) },
@@ -79,7 +79,7 @@ describe("IT-37 final cross-check fixes", () => {
     expect((await read()).pendingConfirmation).toBeNull();
   });
 
-  it("IT-37.02 a widget used from a site that isn't allowed is audited once an hour per site, not on every load", async () => {
+  it("IT-41.02 a widget used from a site that isn't allowed is audited once an hour per site, not on every load", async () => {
     const audit = (host: string) => auditDeniedWidgetOrigin({ chatbot, host, widgetId: chatbot.widgetId, summary: `Blocked widget load from ${host}` });
     for (let index = 0; index < 5; index += 1) await audit("evil.example");
     await audit("other.example");
@@ -88,12 +88,12 @@ describe("IT-37 final cross-check fixes", () => {
     expect(rows.map((row) => (row.metadata as { host: string }).host).sort()).toEqual(["evil.example", "other.example"]);
   });
 
-  it("IT-37.03 BUG-15: a request body of null is refused, not a server error", async () => {
+  it("IT-41.03 BUG-15: a request body of null is refused, not a server error", async () => {
     const response = await tagsRoute.POST(new Request("http://localhost/api/tags", { method: "POST", headers: { "content-type": "application/json" }, body: "null" }));
     expect(response.status).toBe(400);
   });
 
-  it("IT-37.04 a knowledge source's agent must be an agent id (or null), never a number", async () => {
+  it("IT-41.04 a knowledge source's agent must be an agent id (or null), never a number", async () => {
     const source = await prisma.knowledgeSource.create({ data: { workspaceId, agentId, title: "Returns", type: "TEXT", rawText: "30 days", status: "SYNCED" } });
     const patch = (body: unknown) =>
       knowledgeRoute.PATCH(new Request("http://localhost", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), {

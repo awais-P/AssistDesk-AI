@@ -22,7 +22,7 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-describe("QA bug fixes regression tests", () => {
+describe("UT-85 QA bug fixes regression tests", () => {
   beforeEach(() => {
     cookieStore.clear();
     vi.restoreAllMocks();
@@ -34,7 +34,7 @@ describe("QA bug fixes regression tests", () => {
     vi.unstubAllEnvs();
   });
 
-  it("rejects non-existent team member on assign-to automation and canonicalizes valid members to email", async () => {
+  it("UT-85.01 rejects non-existent team member on assign-to automation and canonicalizes valid members to email", async () => {
     const auth = await import("@/src/lib/auth");
     const { POST: automationsPost } = await import(
       "@/app/api/ai-agents/[id]/automations/route"
@@ -123,13 +123,13 @@ describe("QA bug fixes regression tests", () => {
     });
   });
 
-  it("denies team.manage permission for AGENT role while allowing OWNER and ADMIN", () => {
+  it("UT-85.02 denies team.manage permission for AGENT role while allowing OWNER and ADMIN", () => {
     expect(can({ role: "AGENT", customRole: null }, "team.manage")).toBe(false);
     expect(can({ role: "OWNER", customRole: null }, "team.manage")).toBe(true);
     expect(can({ role: "ADMIN", customRole: null }, "team.manage")).toBe(true);
   });
 
-  it("redirects invited AGENT users away from /setup after email verification", async () => {
+  it("UT-85.03 redirects invited AGENT users away from /setup after email verification", async () => {
     const { POST: verifyPost } = await import("@/app/api/auth/verify/route");
 
     vi.spyOn(prisma.user, "findFirst").mockResolvedValue({
@@ -182,7 +182,7 @@ describe("QA bug fixes regression tests", () => {
     expect(workspaceFindSpy).not.toHaveBeenCalled();
   });
 
-  it("uses UTC Date parameters in consumeRateLimit and blocks peekRateLimit during login cooldown", async () => {
+  it("UT-85.04 uses UTC Date parameters in consumeRateLimit and blocks peekRateLimit during login cooldown", async () => {
     const now = new Date();
     const queryRawSpy = vi
       .spyOn(prisma, "$queryRaw")
@@ -208,7 +208,7 @@ describe("QA bug fixes regression tests", () => {
     expect(peeked.retryAfterSeconds).toBeGreaterThan(0);
   });
 
-  it("resumes an existing open widget session on OTP verify instead of leaving duplicate threads", async () => {
+  it("UT-85.05 resumes an existing open widget session on OTP verify instead of leaving duplicate threads", async () => {
     const now = new Date();
     const tempSessionId = "sess_temp_otp";
     const openSessionId = "sess_existing_open";
@@ -302,7 +302,7 @@ describe("QA bug fixes regression tests", () => {
     expect(deleteTempSpy).toHaveBeenCalledWith({ where: { id: tempSessionId } });
   });
 
-  it("preserves active unexpired OTP on follow-up widget messages instead of overwriting the code", async () => {
+  it("UT-85.06 preserves active unexpired OTP on follow-up widget messages instead of overwriting the code", async () => {
     const now = new Date();
     const activeHash = hashVisitorOtp("sess_otp_keep", "123456");
 
@@ -362,7 +362,7 @@ describe("QA bug fixes regression tests", () => {
     );
   });
 
-  it("captureLead holds ChatSession email/contact linking when deferIdentityLink=true", async () => {
+  it("UT-85.07 captureLead holds ChatSession email/contact linking when deferIdentityLink=true", async () => {
     vi.spyOn(prisma.contact, "findFirst").mockResolvedValue({ id: "visitor_temp" } as never);
     vi.spyOn(prisma.escalation, "findFirst").mockResolvedValue(null as never);
     vi.spyOn(prisma.lead, "findFirst").mockResolvedValue(null as never);

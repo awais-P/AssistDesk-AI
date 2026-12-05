@@ -1,7 +1,50 @@
-# AssistDesk: Verification Report (60% milestone)
+# AssistDesk: Verification Report
+
+> **§0 is the final verification (4 Dec 2026)** for the final evaluation. §1–§9 are the original 60% milestone verification (10 Oct 2026), kept for the history; their module scores are superseded by §0.2.
 
 **Date:** 10 Oct 2026 · **Branch:** `awais` @ `5b5921d` + fixes from this pass · **Prepared by:** Claude (with Muhammad Awais)
 **Question answered:** Does the code really do what the Proposal, SRS and SDS promise, and what our own progress documents (ROADMAP, CHANGELOG, module docs) claim?
+
+---
+
+## 0. Final verification (4 Dec 2026)
+
+**Branch:** `awais` @ `fcc9874` (both members' work, incl. the 1–2 Dec backlog commits) + the fixes listed in CHANGELOG "2026-12-04". **Production:** Railway, `https://assistdesk-ai-production.up.railway.app` (health check OK on 4 Dec).
+
+### 0.1 Automated results
+
+| Check | Result |
+|---|---|
+| TypeScript (`tsc --noEmit`) | ✅ 0 errors |
+| ESLint | ✅ 0 errors, 5 warnings (`<img>` hints and one ARIA hint) |
+| Unit tests (Vitest) | ✅ **411/411** in 36 files (UT-01 … UT-77) |
+| Integration tests on a real database (Vitest) | ✅ **212/212** in 26 files, + 1 opt-in real-model test skipped (IT-01 … IT-37) |
+| End-to-end over HTTP (`scripts/e2e/e2e-all.mjs`, real AI) | ✅ **133/133** |
+| Browser tests (Playwright, Chrome, 93 tests in 21 specs) | ✅ every spec passes on a fresh database; the two real-time takeover tests sometimes need their automatic retry. A single 25-minute run of all specs on PGlite ends with "Server has closed the connection" errors partway through (OPS-10, the test database, not the app) |
+| Production | ✅ `/api/health` OK; WhatsApp, Brevo email, Groq and Deepgram configured |
+
+### 0.2 Module completion (final)
+
+| Module | Done | What is left |
+|---|---|---|
+| M1 Assistant creation & omnichannel | ≈ 86% | Slack OAuth; WhatsApp media; small widget items (FR-17) |
+| M2 Agentic tools | ≈ 96% | Appointment reminders/calendar; live Shopify run |
+| M3 Subscription & payment | ≈ 82% | Live Stripe test run; tax and other currencies |
+| M4 Monitoring & analytics | ≈ 89% | Speed on large data never measured; three SRS definitions implemented differently (documented) |
+| M5 Real-time context & sessions | ≈ 91% | One server only (in-memory live updates); email OTP before linking a visitor |
+| M6 LLM management & fast inference | ≈ 82% | Since 5 Dec the caller hears an acknowledgement ~0.43 s after speaking; the answer itself starts 1.3–1.5 s after (free tiers) against the 0.5 s target |
+| M7 User dashboard | ≈ 96% | Advanced ticket filter panel; profile avatar |
+| M8 Lead generation | ≈ 96% | — (optional two-way CRM sync) |
+| M9 Support escalation | ≈ 93% | Skill-based routing (optional) |
+| M10 Knowledge base | ≈ 86% | Pinecone/Firecrawl not configured; files on the server disk; OCR |
+| M11 Integrations & customization | ≈ 82% | Live HubSpot/Shopify run; more connectors; API write endpoints |
+| **Overall (equal weight)** | **≈ 89%** | |
+
+### 0.3 Cross-check of the documents
+
+- Every fix claimed in CHANGELOG for 1–2 Dec was found in the code; eight defects in them were fixed on 4 Dec (CHANGELOG "2026-12-04").
+- `REMAINING_WORK.md` said ≈ 93% overall while its own module table averages ≈ 89%; corrected.
+- The SDS still describes the 30% system; the final report rebuild (REMAINING_WORK §2 item 1) replaces Chapters 3–5.
 
 ---
 

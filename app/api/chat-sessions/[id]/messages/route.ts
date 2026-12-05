@@ -26,7 +26,7 @@ export async function POST(request: Request, context: ChatSessionMessagesRouteCo
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as { content?: unknown; attachments?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { content?: unknown; attachments?: unknown };
   const content = typeof body.content === "string" ? body.content.trim() : "";
   // FR-6.6: files uploaded with POST /api/chat-attachments (at most 3, our own storage only).
   const attachments = parseWidgetAttachments(body.attachments);

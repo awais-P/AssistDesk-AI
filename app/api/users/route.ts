@@ -56,7 +56,7 @@ export async function POST(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as CreateUsersPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as CreateUsersPayload;
   const role = typeof body.role === "string" ? body.role : "AGENT";
 
   if (!canAssignRole(session.user, role)) {

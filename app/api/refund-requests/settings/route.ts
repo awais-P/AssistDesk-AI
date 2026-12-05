@@ -18,7 +18,7 @@ export async function PUT(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as { refundWindowDays?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { refundWindowDays?: unknown };
   const days = Number(body.refundWindowDays);
 
   if (!Number.isInteger(days) || days < 1 || days > 365) {

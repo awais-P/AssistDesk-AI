@@ -224,12 +224,13 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
     ? parseChatbotDomainInput(domainInput, allowedDomains).error ?? ""
     : "";
 
-  useUnsavedChanges(
-    currentStep > 0 ||
-      Boolean(urlEntries.length) ||
-      Boolean(knowledgeText.trim()) ||
-      promptTouched,
-  );
+  // FR-15.1: every step is saved when the user continues, so only edits made on the current
+  // step and not yet saved are "unsaved". Any input change marks the step; moving on clears it.
+  const [stepDirty, setStepDirty] = useState(false);
+  useEffect(() => {
+    setStepDirty(false);
+  }, [currentStep]);
+  useUnsavedChanges(stepDirty);
 
   // FR-2/4: check inbox email prefix availability automatically while typing (debounced).
   useEffect(() => {
@@ -601,7 +602,7 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
             </button>
           </div>
 
-          <div className="mt-5 rounded-2xl border border-white/10 bg-[#0b0b0b] p-4 md:p-5">
+          <div className="mt-5 rounded-2xl border border-white/10 bg-[#0b0b0b] p-4 md:p-5" onChangeCapture={() => setStepDirty(true)}>
             {currentStep === 0 ? (
               <div className="space-y-4">
                 <div>

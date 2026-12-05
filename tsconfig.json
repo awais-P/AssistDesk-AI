@@ -32,10 +32,12 @@
     "**/*.mts",
     "**/*.ts",
     "**/*.tsx",
+    ".next-prod/types/**/*.ts",
+    ".next-test/types/**/*.ts",
     ".next/dev/types/**/*.ts",
     ".next/types/**/*.ts",
     "next-env.d.ts",
-    ".next-test/types/**/*.ts"
+    ".next-bench-turbo-check/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

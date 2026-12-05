@@ -23,7 +23,7 @@ export async function PUT(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as {
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as {
     slotMinutes?: unknown;
     daysAhead?: unknown;
     days?: unknown;

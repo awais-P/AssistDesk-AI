@@ -18,6 +18,52 @@ Entry template:
 
 ---
 
+## 2026-12-05 — Speed, SEO and faster-feeling voice calls
+**Module:** M7 (dashboard speed), public site SEO, M6 FE-6..8 (voice)   **Author:** Claude (with Muhammad Awais)
+**Files:** `package.json`, `next.config.ts`, `tsconfig.json`, `.gitignore`, `README.md`, new `scripts/fast.mjs`, `scripts/bench-dev.mjs`, `scripts/page-weight.mjs`, `app/opengraph-image.tsx`, `app/{login,signup,forgot-password,reset-password,verify-email}/layout.tsx`; changed `app/layout.tsx`, `app/page.tsx`, `app/dashboard/layout.tsx`, `app/setup/page.tsx`, `app/widget/[widgetId]/page.tsx`, `src/lib/prisma.ts`, `src/lib/voice.ts`, `src/lib/voice-text.ts`, `src/lib/llm-runtime.ts`, `src/components/widget/use-voice-call.ts`, `app/api/widget/[widgetId]/voice/route.ts`; tests `tests/unit/voice.test.ts` (UT-67.05–UT-67.09), `tests/ui/voice-live.spec.ts`
+
+**Speed (measured with `scripts/bench-dev.mjs`, 10 dashboard pages in Chrome, same test database):**
+- **`npm run fast`** runs the production build locally (builds into `.next-prod` only when the code changed): pages load in **0.1–0.5 s** instead of 1.2–5.3 s in development; first visits 4.7 s in total instead of 40.5 s (8.6x), repeat visits 4.0 s instead of 20.8 s (5x); about 110 KB of JavaScript per page instead of 2.1 MB.
+- **`npm run dev` uses Turbopack** (`dev:webpack` keeps the old one): the server starts in about 10 s instead of 26 s, first visits are about 20% faster. Turbopack's root is pinned to the app folder (the parent folder's own package-lock.json made it watch everything above).
+- Heavy server-only libraries (LangChain, Pinecone, Stripe, mail, `pg`, …) are loaded at runtime instead of compiled into every route (`serverExternalPackages`): webpack dev start 26 s → 13 s.
+- Opt-in query timing: `ASSISTDESK_LOG_QUERIES=1` prints every database query with its time. It showed the queries themselves are fast (Settings: 5 queries, ~30 ms); the remaining time in development is development-mode rendering.
+
+**SEO:**
+- Every page used to declare the home page as its canonical URL (set once in the root layout); each public page now has its own canonical, title and description (home, login, sign-up, forgot password).
+- Private pages say `noindex`: dashboard, setup, verify email, reset password and the chat widget (robots.txt alone still lets a linked URL be listed).
+- A generated preview image (`/opengraph-image`, 1200×630) for links shared on WhatsApp, LinkedIn, Slack and X.
+
+**Voice calls (measured with the live call test, real Deepgram and Groq on free tiers):**
+- **Quick acknowledgement:** three short phrases ("Okay.", "Sure.", "Got it.") are rendered once per server with Deepgram's REST API and cached; when the answer's audio hasn't started 300 ms after the caller stops, one plays at once. The caller now hears a response **about 0.43 s after their last word** (was ~1.3 s). It is not counted as the answer's first audio.
+- Deepgram only speaks after a `Flush`, and the app flushed once at the end of the reply; it now flushes after each phrase (within Deepgram's 20-a-minute limit), and the first phrase may be a few words long ("Sure, I can help.").
+- The speech connection is reopened (new token) at the start of a turn, in parallel with the AI, when Deepgram has closed it; before, that waited for the first phrase.
+- The pause that ends the caller's turn is 200 ms (was 300; `ASSISTDESK_VOICE_ENDPOINTING_MS` to tune); the voice prompt asks for a short first sentence and uses at most 3 knowledge passages and 6 earlier messages (a shorter prompt, faster first word, and less of Groq's free per-minute token budget).
+- **Honest measurement:** the time to the first audio is now measured from the caller's last word (from Deepgram's word timestamps), so it includes the pause detection it used to leave out. A breakdown is printed per turn. Measured on free tiers: end of turn ~430 ms after the last word, AI's first words ~550 ms later, speech ~300 ms later; **the answer itself is heard 1.3–1.5 s after the last word**.
+
+---
+
+## 2026-12-04 — Final cross-check: fixes after merging the 2 Dec backlog work
+**Module:** M1, M2, M5, M7, M8, cross-cutting security   **Author:** Claude (with Muhammad Awais)
+**Files:** `middleware.ts`, `src/lib/rate-limit.ts`, `src/lib/chatbot-widget.ts`, `app/widget/[widgetId]/page.tsx`, `app/api/widget/[widgetId]/messages/route.ts`, `src/components/widget/chatbot-widget-client.tsx`, `src/components/dashboard/chatbot-configuration-workspace.tsx`, `src/components/setup/setup-wizard.tsx`, `app/api/knowledge-sources/[id]/route.ts`, `src/lib/lead-list.ts`, 52 route handlers under `app/api` (request body guard), `scripts/e2e/e2e-all.mjs`; tests `tests/unit/final-fixes.test.ts` (UT-77), `tests/integration/final-fixes.int.ts` (IT-37), `tests/unit/middleware.test.ts` (UT-63.04), `tests/ui/setup-wizard.spec.ts`
+
+Every claim in the 1–2 Dec entries was checked in the code (all present); these defects were found and fixed:
+
+**Fixed:**
+- **SEC-21 (rate limits):** `CF-Connecting-IP`, `Fly-Client-IP` and similar headers were trusted from any client, so anyone could pick their own sign-up/login rate-limit bucket. They are now used only when `ASSISTDESK_CLIENT_IP_HEADER` names one (behind a CDN); otherwise the rightmost `X-Forwarded-For` hop is used (UT-77).
+- **FR-6.8:** the new "pill" style for system messages in the widget never showed, because an older branch caught them first.
+- **FR-15.1:** the unsaved-changes warning on chatbot settings kept firing after a save and ignored six fields; it now compares every field with the last saved values. In the setup wizard it warned on every reload after step 1; it now warns only for edits on the current step that weren't saved yet.
+- **SEC-35:** the Confirm/Cancel buttons are offered only while the AI handles the chat (not after a human took over), and disappear once pressed (IT-37.01).
+- **Audit log:** a widget used from a site that isn't allowed was audited on every anonymous page load; it is now recorded at most once an hour per chatbot and site (IT-37.02).
+- **BUG-15:** a JSON body of `null` crashed 52 route handlers with a 500; they now treat it as an empty body (IT-37.03). The knowledge-source PATCH refuses a non-string `agentId` with a 400 (IT-37.04).
+- **UI-41:** the lead CSV export sorts by a unique last key, so 2,000-row batches can't repeat or skip a lead.
+- **Dashboard access:** signed-out visitors to `/dashboard/*` now get a real 307 redirect to `/login` from the middleware, before any page or loading skeleton is rendered (before, the redirect was streamed inside a 200 page) (UT-63.04).
+
+**Updated tests:** the setup-wizard browser tests and the end-to-end script follow the email verification link after sign-up (SEC-21) and verify invited users (SEC-17); the end-to-end script uses the current default model.
+
+**Results (4 Dec):** typecheck 0 errors; lint 0 errors (5 warnings); unit 411/411; integration 212/212 (+1 opt-in skipped); end-to-end 133/133; browser 93 tests: every spec passes on a fresh database (the takeover tests can need their automatic retry). See VERIFICATION_REPORT §0.
+
+---
+
 ## 2026-12-03 — M6 Automatic AI Feedback Loop & M1 Bidirectional WhatsApp Media
 **Module:** M1 & M6   **Author:** Ahmed Mujtaba
 **Files:**

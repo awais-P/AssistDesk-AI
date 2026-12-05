@@ -59,7 +59,7 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as PlaygroundPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as PlaygroundPayload;
   const message = body.message?.trim();
 
   if (!message) {

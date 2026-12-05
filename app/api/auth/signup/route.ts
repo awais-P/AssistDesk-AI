@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     return tooManyRequests(limit, "Too many sign-ups from this network.");
   }
 
-  const body = (await request.json().catch(() => ({}))) as SignupPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as SignupPayload;
   const fullName = typeof body.fullName === "string" ? body.fullName.trim().slice(0, 80) : "";
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";

@@ -245,23 +245,33 @@ export function ChatbotConfigurationWorkspace({
     });
   }, [baseUrl, chatbot.widgetId, widgetPosition]);
 
-  const isDirty =
-    name !== chatbot.name ||
-    agentId !== chatbot.agentId ||
-    welcomeMessage !== (chatbot.welcomeMessage || defaultChatbotWelcomeMessage) ||
-    primaryColor !== chatbot.primaryColor ||
-    avatarUrl !== chatbot.avatarUrl ||
-    isActive !== chatbot.isActive ||
-    aiRepliesEnabled !== chatbot.aiRepliesEnabled ||
-    replyMode !== chatbot.replyMode ||
-    additionalPrompt !== (chatbot.additionalPrompt || "") ||
-    widgetPosition !== chatbot.widgetPosition ||
-    requireName !== chatbot.requireName ||
-    requireEmail !== chatbot.requireEmail ||
-    requirePhone !== chatbot.requirePhone ||
-    voiceEnabled !== chatbot.voiceEnabled ||
-    emailNotifications !== chatbot.emailNotifications ||
-    JSON.stringify(allowedDomains) !== JSON.stringify(chatbot.allowedDomains);
+  // FR-15.1: every editable field, compared with what was last saved (not the page's
+  // first load), so the warning stops after a save and covers all settings.
+  const formSnapshot = JSON.stringify([
+    name,
+    agentId,
+    welcomeMessage,
+    primaryColor,
+    avatarUrl,
+    aiRepliesEnabled,
+    replyMode,
+    additionalPrompt,
+    widgetPosition,
+    requireName,
+    requireEmail,
+    requirePhone,
+    voiceEnabled,
+    emailNotifications,
+    allowedDomains,
+    conversationStarters,
+    maxAiMessages,
+    fallbackDelaySeconds,
+    sessionTimeoutMinutes,
+    rateLimitPerMinute,
+    leadForm,
+  ]);
+  const [savedSnapshot, setSavedSnapshot] = useState(formSnapshot);
+  const isDirty = formSnapshot !== savedSnapshot;
 
   useUnsavedChanges(isDirty && !isSaving);
 
@@ -491,6 +501,7 @@ export function ChatbotConfigurationWorkspace({
         return;
       }
 
+      setSavedSnapshot(formSnapshot);
       setSuccess("Chatbot updated successfully.");
     } catch {
       setError(

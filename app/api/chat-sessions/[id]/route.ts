@@ -28,7 +28,7 @@ export async function PATCH(request: Request, context: ChatSessionRouteContext) 
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as { status?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { status?: unknown };
 
   if (typeof body.status !== "string" || !allowedStatuses.has(body.status)) {
     return NextResponse.json(

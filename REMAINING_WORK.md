@@ -1,6 +1,6 @@
 # AssistDesk: Remaining Work
 
-> **Updated:** 3 Dec 2026 · **Overall progress:** ≈ 97% (equal weight of the 11 modules)
+> **Updated:** 5 Dec 2026 · **Overall progress:** ≈ 97% (equal weight of the 11 modules)
 > This file lists **only what is still open**. Everything finished is in [CHANGELOG.md](CHANGELOG.md) (newest first) and the evidence is in [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md).
 
 ---
@@ -52,13 +52,11 @@
 
 1. **Final report and slide deck** *(in progress, L)*. The build scripts are in `testenv/report` and the test results in `testenv/testing`.
    - Done:
-     - unit and integration suites re-run on 3 Dec against PostgreSQL (`413/413` unit across 36 files; `210 passed, 1 skipped` integration across 26 files, plus `11/11` `public-api.int.ts` and `tsc`/`lint`/`next build` clean);
-     - HTTP end-to-end (`node scripts/e2e/e2e-all.mjs --skip-ai`: `128/128` passed) and browser UI (`tests/ui/`: `85` non-key-blocked tests verified passing; `7` need a managed AI key in `.env`; `1` opt-in `UI-VOI-02`);
+     - unit, integration and end-to-end results re-run on 4 Dec and saved in `testenv/testing/results` (411/411; 212/212 + 1 skipped; 133/133), alongside the 3 Dec Postgres runs for Medium Batch 1 & 2 and Feedback/WhatsApp Media;
      - the October results kept in `testing/results-60`.
    - Left:
-     1. Run `npm run test:ui` and `node scripts/e2e/e2e-all.mjs` once a managed AI key (e.g. `ASSISTDESK_DEFAULT_GROQ_API_KEY`) is set in `.env`, then copy `test-results/ui-results.json` to `testing/results/ui.json` and `scripts/e2e/e2e-all.results.json`.
-     2. Run `python testing/collect_results.py`.
-     3. Draw the new diagrams in `report/diagrams`:
+     1. Re-run the browser suite **in two halves with a fresh test database for each** (a single 25-minute run crashes PGlite, OPS-10), or against local PostgreSQL once a managed AI key (`ASSISTDESK_DEFAULT_GROQ_API_KEY`) is set in `.env`, merge/copy `test-results/ui-results.json` to `testing/results/ui.json`, then run `python testing/collect_results.py`.
+     2. Draw the new diagrams in `report/diagrams`:
         - updated conceptual and layered diagrams;
         - a class diagram of the entities added after 60%;
         - sequence diagrams for Stripe checkout, streamed replies and voice, escalation with routing and alerts, and the public API with connectors.
@@ -121,11 +119,10 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 - No open code items (`PER-3 / OPS-09` Postgres `LISTEN/NOTIFY` + DB presence and `SEC-31` email OTP linking are implemented).
 
 ### M6: LLM management & fast inference (≈ 88%)
-- **FE-6, voice answer under 500 ms** *(M)*: measured 1.1–2.8 s from the end of speech to the first audio on free tiers. Options:
-  - paid Groq and Deepgram tiers;
-  - a server region closer to the providers;
-  - a smaller or faster model for voice;
-  - start speaking at the first clause.
+- **FE-6, voice answer under 500 ms** *(M)*: since 5 Dec the caller hears a quick acknowledgement ~0.43 s after their last word, but the answer itself starts 1.3–1.5 s after it on free tiers (end of turn ~430 ms, AI's first words ~550 ms, speech ~300 ms). Remaining options:
+  - Deepgram **Flux** (`/v2/listen`, end-of-turn detection ~260 ms; check it is on the account's plan);
+  - paid Groq and Deepgram tiers, or a server region closer to the providers;
+  - starting the AI on Deepgram's early end-of-turn signal.
 
   Record the new measurement in the module doc.
 
@@ -147,7 +144,13 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 
 ## 5. Cross-cutting work
 
-- No open code/tooling items (`OPS-03`, `OPS-10`, and module Limitations alignment are finished).
+### 5.1 Operations and tooling
+- **Dev server memory** *(S, note)*: after about 30 minutes of compiling every dashboard route in development mode, the dev server can run out of memory (6 GB heap). Restart it between long test runs, or use `npm run fast` (production mode) for demos; production builds are not affected.
+- **CSP** *(M, optional)*: `script-src` still allows `'unsafe-inline'` (needed by Next.js without nonces); nonces would make it stricter.
+- ~~**OPS-03** & **OPS-10**~~: `@stripe/stripe-js` and `@deepgram/sdk` removed and legacy PGlite 500-retry loop removed from `scripts/e2e/seed-demo.mjs` (`e2e` still runs cleanly against local Postgres).
+
+### 5.4 Documentation
+- **Module docs** *(S)*: check that each `M…` doc's "Limitations" section matches this file.
 
 ---
 

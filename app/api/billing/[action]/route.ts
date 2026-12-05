@@ -32,7 +32,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { action } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as { plan?: unknown; interval?: unknown; cancel?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { plan?: unknown; interval?: unknown; cancel?: unknown };
   const actor = { ...userActor(session.user), id: session.user.id };
   const { workspaceId } = session.user;
 

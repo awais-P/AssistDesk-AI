@@ -44,7 +44,7 @@ export async function PATCH(request: Request, context: ContactRouteContext) {
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as { name?: unknown; memory?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { name?: unknown; memory?: unknown };
   const data: { name?: string | null; memory?: string | null; memoryUpdatedAt?: Date } = {};
 
   if (body.name !== undefined) {

@@ -58,7 +58,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const body = (await request.json().catch(() => ({}))) as { token?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { token?: unknown };
   const token = typeof body.token === "string" ? body.token.trim() : "";
 
   if (!token) {

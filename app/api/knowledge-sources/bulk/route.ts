@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as BulkPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as BulkPayload;
   const action = body.action;
   const ids = Array.isArray(body.ids)
     ? [...new Set(body.ids.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 40))]

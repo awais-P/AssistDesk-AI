@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/src/lib/auth";
@@ -8,6 +9,11 @@ import {
   DashboardNavigationProvider,
   DashboardMainContent,
 } from "@/src/components/dashboard/dashboard-navigation";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+  robots: { index: false, follow: false },
+};
 
 export default async function DashboardLayout({
   children,

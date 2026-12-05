@@ -1,5 +1,6 @@
 import { SYSTEM_ACTOR, recordAudit } from "./audit";
 import { prisma } from "./prisma";
+import { consumeRateLimit } from "./rate-limit";
 import { isWorkspaceOnline } from "./presence";
 import { PREVIEW_HOST, WIDGET_TOKEN_HEADER, verifyWidgetToken } from "./widget-token";
 
@@ -96,16 +97,11 @@ export async function authorizeWidgetRequest(
   }
 
   if (!claims.isPreview && !isAllowedWidgetHost(claims.host, chatbot.allowedDomains)) {
-    await recordAudit({
-      workspaceId: chatbot.workspaceId,
-      actor: SYSTEM_ACTOR,
-      action: "widget.origin_denied",
-      category: "access",
-      outcome: "DENIED",
-      targetType: "chatbot",
-      targetId: chatbot.id,
+    await auditDeniedWidgetOrigin({
+      chatbot,
+      host: claims.host,
+      widgetId,
       summary: `Blocked widget API request for "${chatbot.name}" from disallowed domain "${claims.host}"`,
-      metadata: { host: claims.host, widgetId },
       request,
     });
 
@@ -237,4 +233,42 @@ export async function isFallbackReplyDue(chatbot: WidgetChatbot, sessionId: stri
     (chatbot.maxAiMessages === null || aiReplyCount < chatbot.maxAiMessages) &&
     Date.now() - lastCustomerMessage.createdAt.getTime() >= chatbot.fallbackDelaySeconds * 1000
   );
+}
+
+/**
+ * M5: records a widget use from a domain that isn't allowed, at most once an hour per
+ * chatbot and domain (the requests are anonymous, so they must not be able to flood the
+ * audit log).
+ */
+export async function auditDeniedWidgetOrigin({
+  chatbot,
+  host,
+  widgetId,
+  summary,
+  request,
+}: {
+  chatbot: { id: string; workspaceId: string };
+  host: string;
+  widgetId: string;
+  summary: string;
+  request?: Request;
+}) {
+  const once = await consumeRateLimit(`audit:widget-origin:${chatbot.id}:${host.toLowerCase().slice(0, 200)}`, { limit: 1, windowSeconds: 3600 });
+
+  if (!once.allowed) {
+    return;
+  }
+
+  await recordAudit({
+    workspaceId: chatbot.workspaceId,
+    actor: SYSTEM_ACTOR,
+    action: "widget.origin_denied",
+    category: "access",
+    outcome: "DENIED",
+    targetType: "chatbot",
+    targetId: chatbot.id,
+    summary,
+    metadata: { host, widgetId },
+    request,
+  });
 }

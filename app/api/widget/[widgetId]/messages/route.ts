@@ -121,7 +121,8 @@ export async function GET(request: Request, context: WidgetMessagesRouteContext)
       take: 100,
       include: { feedback: { select: { rating: true } } },
     }),
-    session.status !== "CLOSED"
+    // Only while the AI handles the chat (not after a human took over, not once closed).
+    session.status === "ACTIVE"
       ? loadPendingConfirmation(session.id, chatbot.workspaceId)
       : Promise.resolve(null),
   ]);
@@ -433,7 +434,7 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
       ...sessionFields,
       messages: newMessages.map(serializeWidgetMessage),
       waitingForHuman,
-      pendingConfirmation: fresh.status === "CLOSED" ? null : pendingConfirmation,
+      pendingConfirmation: fresh.status === "ACTIVE" ? pendingConfirmation : null,
       verificationRequired: verificationPromptForSession(fresh),
       // The AI waits until the visitor submits or skips this form.
       leadPrompt:

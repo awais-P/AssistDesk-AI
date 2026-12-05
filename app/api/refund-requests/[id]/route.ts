@@ -25,7 +25,7 @@ export async function PATCH(request: Request, context: RefundRouteContext) {
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as { decision?: unknown; note?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { decision?: unknown; note?: unknown };
 
   if (body.decision !== "approve" && body.decision !== "decline") {
     return NextResponse.json({ error: 'Choose "approve" or "decline".' }, { status: 400 });

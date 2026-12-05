@@ -40,7 +40,7 @@ export async function POST(request: Request, context: ToolTestContext) {
     }
   }
 
-  const body = (await request.json().catch(() => ({}))) as { input?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { input?: unknown };
   const input = body.input && typeof body.input === "object" ? { reason: "Admin test from the Tools page", ...(body.input as object) } : { reason: "Admin test from the Tools page" };
   const startedAt = Date.now();
   const result = await testTool(session.user.workspaceId, tool, input, session.user);

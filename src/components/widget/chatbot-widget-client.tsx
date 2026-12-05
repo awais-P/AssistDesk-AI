@@ -1436,14 +1436,6 @@ export function ChatbotWidgetClient({
 
           if (message.sender === "SYSTEM") {
             return (
-              <p key={message.id} className="px-4 text-center text-xs text-slate-400">
-                {message.content}
-              </p>
-            );
-          }
-
-          if (message.sender === "SYSTEM") {
-            return (
               <div key={message.id} className="my-1 flex justify-center">
                 <div className="max-w-[90%] rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-center text-xs text-slate-600">
                   {message.content}
@@ -1668,7 +1660,7 @@ export function ChatbotWidgetClient({
           </section>
         ) : null}
 
-        {pendingConfirmation && session?.status !== "CLOSED" && !leadPrompt ? (
+        {pendingConfirmation && session?.status === "ACTIVE" && !leadPrompt ? (
           <section
             className="rounded-[22px] border bg-white p-4 shadow-sm"
             style={{ borderColor: `${config.primaryColor}55` }}
@@ -1684,7 +1676,10 @@ export function ChatbotWidgetClient({
               <button
                 type="button"
                 disabled={isSending}
-                onClick={() => void sendMessage("Yes, confirm.")}
+                onClick={() => {
+                  setPendingConfirmation(null);
+                  void sendMessage("Yes, confirm.");
+                }}
                 className="h-9 rounded-full px-4 text-sm font-semibold text-white transition disabled:opacity-60"
                 style={{ backgroundColor: config.primaryColor }}
               >
@@ -1693,7 +1688,10 @@ export function ChatbotWidgetClient({
               <button
                 type="button"
                 disabled={isSending}
-                onClick={() => void sendMessage("No, cancel.")}
+                onClick={() => {
+                  setPendingConfirmation(null);
+                  void sendMessage("No, cancel.");
+                }}
                 className="h-9 rounded-full border border-slate-200 px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
               >
                 Cancel

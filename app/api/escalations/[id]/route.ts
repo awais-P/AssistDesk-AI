@@ -48,7 +48,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as ActionBody;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as ActionBody;
   const { workspaceId } = session.user;
   const actor = { id: session.user.id, fullName: session.user.fullName };
 

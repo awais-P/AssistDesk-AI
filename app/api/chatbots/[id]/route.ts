@@ -86,7 +86,7 @@ export async function PATCH(request: Request, context: ChatbotRouteContext) {
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as { isActive?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { isActive?: unknown };
 
   if (typeof body.isActive !== "boolean") {
     return NextResponse.json({ error: "isActive must be true or false." }, { status: 400 });

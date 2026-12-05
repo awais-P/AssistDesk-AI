@@ -24,7 +24,17 @@ describe("UT-63 cross-site requests and security headers - SEC-14", () => {
     expect(passes(middleware(request("POST", { origin: "https://customer-site.example.com" })))).toBe(true);
     // Server-to-server calls send no Origin.
     expect(passes(middleware(request("DELETE", signedIn)))).toBe(true);
-    expect(config.matcher).toBe("/api/:path*");
+    expect(config.matcher).toEqual(["/api/:path*", "/dashboard", "/dashboard/:path*"]);
+  });
+
+  it("UT-63.04 a dashboard page without a session cookie is a plain redirect to the login page", () => {
+    const page = (cookie?: string) =>
+      middleware(new NextRequest("http://localhost:3000/dashboard/tickets", { headers: { host: "localhost:3000", ...(cookie ? { cookie } : {}) } }));
+    const signedOut = page();
+    expect(signedOut.status).toBe(307);
+    expect(signedOut.headers.get("location")).toBe("http://localhost:3000/login");
+    // With a cookie the page loads; the layout still checks the session itself.
+    expect(page(signedIn.cookie).headers.get("x-middleware-next")).toBe("1");
   });
 
   it("UT-63.03 forbids framing the dashboard but lets customer sites frame the widget", async () => {

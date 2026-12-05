@@ -31,6 +31,18 @@ type StartResponse = { error?: string; sessionToken?: string; deepgram?: Deepgra
 const BARGE_IN_WORDS = 2;
 /** Deepgram closes a listening connection after 10 s without audio or a KeepAlive. */
 const KEEP_ALIVE_MS = 5_000;
+/**
+ * Deepgram's streaming speech only makes audio when it gets a Flush, and allows 20 Flushes a
+ * minute. Each phrase is flushed as soon as it is sent (so the first sentence is heard while
+ * the rest is still being written), keeping a margin under that limit.
+ */
+const MAX_FLUSHES_PER_MINUTE = 18;
+/**
+ * If the answer's audio hasn't started this long after the caller stopped, a short spoken
+ * acknowledgement ("Okay.") is played at once, so the caller hears a response while the
+ * answer is on its way. It is not counted as the answer's first audio.
+ */
+const ACK_AFTER_MS = 300;
 
 function preferredRecordingType() {
   if (typeof MediaRecorder === "undefined") {
@@ -91,6 +103,26 @@ export function useVoiceCall({
     heard: string;
     turn: number;
     speechEndedAt: number;
+    /** When words were last heard from the caller (their speech ended about then). */
+    lastSpeechAt: number;
+    /** When the end of the caller's turn was confirmed and the question was sent. */
+    committedAt: number;
+    /** Where Deepgram is in the call's audio (seconds) and when that was reported, to place
+     * the caller's last word in time: speech ended `cursor - lastWordEnd` seconds earlier. */
+    audioCursor: { seconds: number; at: number } | null;
+    lastWordEnd: number | null;
+    /** Steps of the current turn, for the latency breakdown. */
+    firstTextAt: number | null;
+    firstPhraseAt: number | null;
+    /** Short spoken acknowledgements, ready to play (see ACK_AFTER_MS). */
+    acks: AudioBuffer[];
+    lastAck: number;
+    ackTimer: number | undefined;
+    ackAt: number | null;
+    /** When each recent Flush was sent (Deepgram's per-minute limit). */
+    flushTimes: number[];
+    /** Text was sent to speech since the last Flush. */
+    unflushed: boolean;
     firstAudioAt: number | null;
     replyDone: boolean;
     pendingMetric: { firstAudioMs: number | null; messageId: string | null };
@@ -113,6 +145,18 @@ export function useVoiceCall({
     heard: "",
     turn: 0,
     speechEndedAt: 0,
+    lastSpeechAt: 0,
+    committedAt: 0,
+    audioCursor: null,
+    lastWordEnd: null,
+    firstTextAt: null,
+    firstPhraseAt: null,
+    acks: [],
+    lastAck: -1,
+    ackTimer: undefined,
+    ackAt: null,
+    flushTimes: [],
+    unflushed: false,
     firstAudioAt: null,
     replyDone: true,
     pendingMetric: { firstAudioMs: null, messageId: null },
@@ -154,6 +198,7 @@ export function useVoiceCall({
 
   const stopSpeaking = useCallback(() => {
     const state = call.current;
+    window.clearTimeout(state.ackTimer);
 
     for (const source of state.sources) {
       try {
@@ -218,6 +263,10 @@ export function useVoiceCall({
         // Latency as the caller hears it: until this audio actually starts playing.
         state.firstAudioAt = performance.now() + Math.max(0, startAt - state.audio.currentTime) * 1000;
         const firstAudioMs = Math.round(state.firstAudioAt - state.speechEndedAt);
+        const since = (at: number | null) => (at === null ? "?" : Math.round(at - state.committedAt));
+        console.info(
+          `[voice] first audio ${firstAudioMs} ms after the caller's last word; after the turn ended: first text ${since(state.firstTextAt)} ms, first phrase ${since(state.firstPhraseAt)} ms, first audio ${since(state.firstAudioAt)} ms${state.ackAt === null ? "" : `; acknowledgement played ${Math.round(state.ackAt - state.speechEndedAt)} ms after the last word`}`,
+        );
         setLastLatencyMs(firstAudioMs);
         state.pendingMetric.firstAudioMs = firstAudioMs;
         reportMetric();
@@ -234,6 +283,35 @@ export function useVoiceCall({
     },
     [reportMetric],
   );
+
+  /** Plays a short acknowledgement now, unless the answer has already started. */
+  const playAcknowledgement = useCallback(() => {
+    const state = call.current;
+
+    if (!state.audio || state.acks.length === 0 || state.firstAudioAt !== null || state.sources.size > 0) {
+      return;
+    }
+
+    // A different one each time, so it doesn't sound repetitive.
+    state.lastAck = (state.lastAck + 1) % state.acks.length;
+    const source = state.audio.createBufferSource();
+    source.buffer = state.acks[state.lastAck];
+    source.connect(state.audio.destination);
+    const startAt = state.audio.currentTime + 0.01;
+    source.start(startAt);
+    // The answer is queued right after it.
+    state.nextStart = startAt + source.buffer.duration;
+    state.ackAt = performance.now();
+    state.sources.add(source);
+    setStatus("speaking");
+    source.onended = () => {
+      state.sources.delete(source);
+
+      if (state.sources.size === 0 && state.replyDone && state.active) {
+        setStatus("listening");
+      }
+    };
+  }, []);
 
   const openSpeech = useCallback(
     (connection: DeepgramConnection) => {
@@ -273,7 +351,37 @@ export function useVoiceCall({
     [playAudio],
   );
 
-  /** Sends a message to the speech connection, reconnecting it (new token) if it closed. */
+  /**
+   * Makes sure the speech connection is open or opening. Idle connections are closed by
+   * Deepgram; a new one needs a fresh token, so this is started as soon as a turn begins,
+   * in parallel with the AI's reply, instead of when the first phrase is ready.
+   */
+  const reopening = useRef<Promise<void> | null>(null);
+  const ensureSpeech = useCallback(() => {
+    const state = call.current;
+
+    if (state.speak?.readyState === WebSocket.OPEN || state.speak?.readyState === WebSocket.CONNECTING) {
+      return Promise.resolve();
+    }
+
+    reopening.current ??= (async () => {
+      try {
+        const response = await voiceAction({ action: "token" });
+        const data = (await response.json().catch(() => ({}))) as { deepgram?: DeepgramConnection };
+
+        if (data.deepgram && state.active) {
+          state.connection = data.deepgram;
+          openSpeech(data.deepgram);
+        }
+      } finally {
+        reopening.current = null;
+      }
+    })();
+
+    return reopening.current;
+  }, [openSpeech, voiceAction]);
+
+  /** Sends a message to the speech connection; it is queued while the connection opens. */
   const sendToSpeech = useCallback(
     async (message: Record<string, unknown>) => {
       const state = call.current;
@@ -285,21 +393,27 @@ export function useVoiceCall({
       }
 
       state.speakQueue.push(payload);
+      await ensureSpeech();
+    },
+    [ensureSpeech],
+  );
 
-      if (state.speak?.readyState === WebSocket.CONNECTING) {
+  /** Asks Deepgram to speak what it has so far, within its per-minute Flush limit. */
+  const flushSpeech = useCallback(
+    (force: boolean) => {
+      const state = call.current;
+      const now = Date.now();
+      state.flushTimes = state.flushTimes.filter((at) => now - at < 60_000);
+
+      if (!state.unflushed || (!force && state.flushTimes.length >= MAX_FLUSHES_PER_MINUTE)) {
         return;
       }
 
-      // Idle connections are closed by Deepgram: open a new one with a fresh token.
-      const response = await voiceAction({ action: "token" });
-      const data = (await response.json().catch(() => ({}))) as { deepgram?: DeepgramConnection };
-
-      if (data.deepgram && state.active) {
-        state.connection = data.deepgram;
-        openSpeech(data.deepgram);
-      }
+      state.flushTimes.push(now);
+      state.unflushed = false;
+      void sendToSpeech({ type: "Flush" });
     },
-    [openSpeech, voiceAction],
+    [sendToSpeech],
   );
 
   // ------------------------------------------------------------------ a turn
@@ -309,19 +423,32 @@ export function useVoiceCall({
       const state = call.current;
       const turn = (state.turn += 1);
       const agentTurnId = `agent-${turn}`;
-      const chunker = createPhraseChunker();
+      const chunker = createPhraseChunker({ quickStart: true });
       let written = "";
 
       stopSpeaking();
+      // Reconnect speech now (if Deepgram closed it) while the AI is still thinking.
+      void ensureSpeech();
       state.replyDone = false;
       state.firstAudioAt = null;
+      state.firstTextAt = null;
+      state.firstPhraseAt = null;
+      state.ackAt = null;
       state.pendingMetric = { firstAudioMs: null, messageId: null };
       setStatus("thinking");
       setTurns((current) => [...current, { id: `caller-${turn}`, role: "caller", text: said }]);
+      // A slow answer gets a quick "Okay." first (measured from when the caller stopped).
+      const ackDelay = Math.max(0, ACK_AFTER_MS - (performance.now() - state.speechEndedAt));
+      state.ackTimer = window.setTimeout(() => {
+        if (turn === state.turn) playAcknowledgement();
+      }, ackDelay);
 
       const speak = (phrase: string | null) => {
         if (phrase && turn === state.turn) {
+          state.firstPhraseAt ??= performance.now();
+          state.unflushed = true;
           void sendToSpeech({ type: "Speak", text: phrase });
+          flushSpeech(false);
         }
       };
       const showReply = (text: string) =>
@@ -357,6 +484,7 @@ export function useVoiceCall({
           if (event.type === "start" && typeof event.sessionToken === "string") {
             state.sessionToken = event.sessionToken; // The call had timed out: a new one started.
           } else if (event.type === "delta" && typeof event.text === "string") {
+            state.firstTextAt ??= performance.now();
             written += event.text;
             showReply(written);
 
@@ -381,7 +509,8 @@ export function useVoiceCall({
             }
 
             showReply(reply?.content ?? written);
-            void sendToSpeech({ type: "Flush" });
+            // Whatever was not flushed yet (over the per-minute limit) is spoken now.
+            flushSpeech(true);
             state.pendingMetric.messageId = reply?.sender === "AI" ? reply.id : null;
             reportMetric();
           } else if (event.type === "error") {
@@ -400,7 +529,7 @@ export function useVoiceCall({
         }
       }
     },
-    [reportMetric, sendToSpeech, stopSpeaking, voiceFetch, widgetId],
+    [ensureSpeech, flushSpeech, playAcknowledgement, reportMetric, sendToSpeech, stopSpeaking, voiceFetch, widgetId],
   );
 
   // ------------------------------------------------------------------ listening
@@ -413,7 +542,9 @@ export function useVoiceCall({
         is_final?: boolean;
         speech_final?: boolean;
         last_word_end?: number;
-        channel?: { alternatives?: Array<{ transcript?: string }> };
+        start?: number;
+        duration?: number;
+        channel?: { alternatives?: Array<{ transcript?: string; words?: Array<{ end?: number }> }> };
       };
 
       try {
@@ -428,13 +559,34 @@ export function useVoiceCall({
         setInterim("");
 
         if (said) {
-          state.speechEndedAt = performance.now();
+          // From the caller's last word (not from when the end of speech was confirmed), so
+          // the measured latency includes the silence Deepgram waits for. Deepgram's audio
+          // timestamps say how far behind the audio processed so far the last word ended.
+          state.committedAt = performance.now();
+          const cursor = state.audioCursor;
+          const gapMs = cursor && state.lastWordEnd !== null ? Math.max(0, (cursor.seconds - state.lastWordEnd) * 1000) : 0;
+          state.speechEndedAt = cursor ? Math.min(state.committedAt, cursor.at - gapMs) : state.lastSpeechAt || state.committedAt;
+          state.lastWordEnd = null;
           void answer(said);
         }
       };
 
       if (message.type === "Results") {
         const words = message.channel?.alternatives?.[0]?.transcript?.trim() ?? "";
+
+        if (words) {
+          state.lastSpeechAt = performance.now();
+        }
+
+        if (typeof message.start === "number" && typeof message.duration === "number") {
+          state.audioCursor = { seconds: message.start + message.duration, at: performance.now() };
+        }
+
+        const lastWord = message.channel?.alternatives?.[0]?.words?.at(-1);
+
+        if (message.is_final && typeof lastWord?.end === "number") {
+          state.lastWordEnd = lastWord.end;
+        }
 
         // The caller talks over the agent: stop speaking at once (barge-in).
         if (words.split(/\s+/).filter(Boolean).length >= BARGE_IN_WORDS && state.sources.size > 0) {
@@ -457,6 +609,9 @@ export function useVoiceCall({
           setInterim(`${state.heard} ${words}`.trim());
         }
       } else if (message.type === "UtteranceEnd" && message.last_word_end !== -1) {
+        if (typeof message.last_word_end === "number") {
+          state.lastWordEnd = message.last_word_end;
+        }
         commit();
       }
     },
@@ -469,6 +624,8 @@ export function useVoiceCall({
     const state = call.current;
     state.active = false;
     window.clearInterval(state.keepAlive);
+    window.clearTimeout(state.ackTimer);
+    state.acks = [];
 
     try {
       if (state.recorder && state.recorder.state !== "inactive") state.recorder.stop();
@@ -587,6 +744,24 @@ export function useVoiceCall({
 
     // Speech is opened right away, so the first reply doesn't wait for a connection.
     openSpeech(data.deepgram);
+
+    // The acknowledgements are fetched in the background; the call works without them.
+    void voiceAction({ action: "acks" })
+      .then((response) => response.json())
+      .then((acks: { sampleRate?: number; clips?: Array<{ audio: string }> }) => {
+        if (!state.audio || !acks.clips?.length) return;
+        const rate = acks.sampleRate ?? data.deepgram!.sampleRate;
+        state.acks = acks.clips.map((clip) => {
+          const binary = atob(clip.audio);
+          const bytes = new Uint8Array(binary.length);
+          for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+          const samples = pcm16ToFloat32(bytes.buffer);
+          const buffer = state.audio!.createBuffer(1, samples.length, rate);
+          buffer.getChannelData(0).set(samples);
+          return buffer;
+        });
+      })
+      .catch(() => undefined);
 
     const listen = new WebSocket(data.deepgram.listenUrl, ["bearer", data.deepgram.accessToken]);
     state.listen = listen;

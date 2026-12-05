@@ -40,6 +40,12 @@ export function voiceModels() {
   };
 }
 
+/** Silence (ms) that ends the caller's turn: 100–1000, default 200. */
+export function voiceEndpointingMs() {
+  const value = Number(process.env.ASSISTDESK_VOICE_ENDPOINTING_MS);
+  return String(Number.isInteger(value) && value >= 100 && value <= 1000 ? value : 200);
+}
+
 /** The Deepgram addresses the browser connects to (models and settings chosen here). */
 export function voiceConnectionUrls() {
   const models = voiceModels();
@@ -47,8 +53,10 @@ export function voiceConnectionUrls() {
     model: models.speechToText,
     smart_format: "true",
     interim_results: "true",
-    // End of speech (VAD, FE-7): a 300 ms pause ends a sentence; 1 s of silence ends the turn.
-    endpointing: "300",
+    // End of speech (VAD, FE-7): a short pause ends the caller's turn (Deepgram recommends short
+    // values for chatbots; 200 ms keeps natural pauses inside a sentence). 1 s of silence
+    // (Deepgram's minimum) is the backstop. Tunable with ASSISTDESK_VOICE_ENDPOINTING_MS.
+    endpointing: voiceEndpointingMs(),
     utterance_end_ms: "1000",
     vad_events: "true",
   });
@@ -189,4 +197,56 @@ export async function synthesizeVoiceNoteBuffer(text: string): Promise<{
     mimeType: "audio/mpeg",
     fileName: "reply-voice-note.mp3",
   };
+}
+
+/**
+ * Short spoken acknowledgements ("Okay.") for a call. If the answer's audio hasn't started
+ * shortly after the caller stops, one is played at once, so the caller hears a response
+ * while the real answer is on its way (perceived latency). Rendered once per server process
+ * with Deepgram's REST speech API and kept in memory, so calls don't pay for them again.
+ */
+export const VOICE_ACKNOWLEDGEMENTS = ["Okay.", "Sure.", "Got it."];
+
+export type RenderedAck = { text: string; audio: string };
+
+declare global {
+  var assistdeskVoiceAcks: Map<string, Promise<RenderedAck[]>> | undefined;
+}
+
+async function renderSpeech(text: string, model: string, apiKey: string) {
+  const query = new URLSearchParams({ model, encoding: "linear16", sample_rate: String(VOICE_SAMPLE_RATE), container: "none" });
+  const response = await fetch(`${DEEPGRAM_API}/speak?${query.toString()}`, {
+    method: "POST",
+    headers: { Authorization: `Token ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Deepgram speech failed (${response.status}).`);
+  }
+
+  return Buffer.from(await response.arrayBuffer()).toString("base64");
+}
+
+/** The acknowledgements as raw 16-bit PCM (base64), at the call's sample rate. */
+export async function voiceAcknowledgements(): Promise<RenderedAck[]> {
+  const apiKey = deepgramApiKey();
+
+  if (!apiKey) {
+    return [];
+  }
+
+  const model = voiceModels().textToSpeech;
+  const cache = (globalThis.assistdeskVoiceAcks ??= new Map());
+  let rendered = cache.get(model);
+
+  if (!rendered) {
+    rendered = Promise.all(VOICE_ACKNOWLEDGEMENTS.map(async (text) => ({ text, audio: await renderSpeech(text, model, apiKey) })));
+    cache.set(model, rendered);
+    // A failure isn't kept: the next call tries again.
+    rendered.catch(() => cache.delete(model));
+  }
+
+  return rendered;
 }

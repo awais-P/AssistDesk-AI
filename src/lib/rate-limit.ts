@@ -67,18 +67,18 @@ function validIp(value: string | null | undefined) {
  * - Set `ASSISTDESK_TRUST_PROXY=false` when the app is exposed directly without a reverse
  *   proxy so client-supplied forwarding headers are ignored.
  * - Behind a reverse proxy, `X-Forwarded-For` can be spoofed on the left (`spoofed, real`);
- *   we read from the right using `TRUSTED_PROXY_HOPS` (default 1) and fall back to
- *   single-value proxy headers (`cf-connecting-ip`, `fly-client-ip`, `x-real-ip`).
+ *   we read from the right using `TRUSTED_PROXY_HOPS` (default 1).
+ * - A single-value header set by a CDN in front of the app (e.g. `cf-connecting-ip` behind
+ *   Cloudflare) is used only when `ASSISTDESK_CLIENT_IP_HEADER` names it: any client can send
+ *   such a header, so trusting it by default would let anyone pick their own rate-limit bucket.
  */
 export function getRequestIp(request: Request) {
   if (process.env.ASSISTDESK_TRUST_PROXY === "false") {
     return "local";
   }
 
-  const singleProxyIp =
-    validIp(request.headers.get("cf-connecting-ip")) ||
-    validIp(request.headers.get("fly-client-ip")) ||
-    validIp(request.headers.get("x-envoy-external-address"));
+  const clientIpHeader = process.env.ASSISTDESK_CLIENT_IP_HEADER?.trim().toLowerCase();
+  const singleProxyIp = clientIpHeader ? validIp(request.headers.get(clientIpHeader)) : null;
 
   if (singleProxyIp) {
     return singleProxyIp;

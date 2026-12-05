@@ -107,7 +107,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as BookingPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as BookingPayload;
   const startsAt = typeof body.startsAt === "string" ? new Date(body.startsAt) : null;
   const name = typeof body.name === "string" ? body.name.trim().slice(0, 120) : "";
   const email = typeof body.email === "string" && body.email.trim() ? normalizeEmail(body.email) : null;

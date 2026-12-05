@@ -48,7 +48,7 @@ export async function POST(request: Request, context: WidgetFeedbackRouteContext
     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as { messageId?: unknown; rating?: unknown; comment?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { messageId?: unknown; rating?: unknown; comment?: unknown };
   const messageId = typeof body.messageId === "string" ? body.messageId.slice(0, 40) : "";
   const rating = body.rating === 1 || body.rating === -1 || body.rating === 0 ? body.rating : null;
   const comment = typeof body.comment === "string" ? body.comment.trim().slice(0, 500) || null : null;

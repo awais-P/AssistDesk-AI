@@ -107,7 +107,7 @@ export async function PUT(request: Request, context: AgentToolsContext) {
     return NextResponse.json({ error: "AI agent not found in this workspace." }, { status: 404 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as AgentToolsPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as AgentToolsPayload;
   const workspaceToolIds = new Set(current.tools.map((tool) => tool.id));
   const toolIds = Array.isArray(body.toolIds)
     ? [...new Set(body.toolIds.filter((toolId): toolId is string => typeof toolId === "string"))]

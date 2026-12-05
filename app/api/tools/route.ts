@@ -69,7 +69,7 @@ export async function POST(request: Request) {
   }
 
   const workspaceId = session.user.workspaceId;
-  const body = (await request.json().catch(() => ({}))) as HttpToolInput & { agentIds?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as HttpToolInput & { agentIds?: unknown };
   const checked = await validateHttpTool(body);
 
   if (!checked.ok) {

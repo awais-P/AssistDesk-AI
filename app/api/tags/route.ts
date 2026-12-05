@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     return denied;
   }
 
-  const body = (await request.json().catch(() => ({}))) as TagPayload;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as TagPayload;
   const id = typeof body.id === "string" && body.id ? body.id : null;
   const name = typeof body.name === "string" ? body.name.trim() : "";
 

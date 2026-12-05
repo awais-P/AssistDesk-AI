@@ -30,7 +30,7 @@ export async function PATCH(request: Request) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
   const parsed = parseEscalationSettings(body);
 
   if (parsed.error !== undefined) {

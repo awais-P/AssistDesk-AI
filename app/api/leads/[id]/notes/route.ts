@@ -19,7 +19,7 @@ export async function POST(request: Request, context: LeadNotesRouteContext) {
   }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as { text?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { text?: unknown };
   const text = typeof body.text === "string" ? body.text.trim() : "";
 
   if (!text) {

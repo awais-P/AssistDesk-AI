@@ -147,8 +147,8 @@ Limit errors from other routes: `402 { error, code: "plan_limit" }`.
 ## 8. Limitations and future work
 
 - **Currency and tax:** one currency (USD); no tax/VAT calculation (Stripe Tax could be switched on) and no coupons beyond Stripe's promotion codes in Checkout.
-- **Usage measurement:** AI replies are counted per calendar month (UTC), not per billing period.
-- **Limit coverage:** limits apply to new items; a workspace already above a plan (e.g. after an admin edits data) is not cut back.
+- ~~**Usage measurement:**~~ AI replies are counted from the paid subscription's billing period start (`usagePeriodStart`: `currentPeriodStart` on monthly plans, monthly cycle anchor on yearly plans), falling back to the start of the UTC calendar month for Free/trialing workspaces.
+- **Limit coverage (decided rule):** downgrades below current usage are refused (`downgradeBlockers`); workspaces already above a plan's cap (e.g. after a trial drops to Free) keep all existing items usable without truncation while blocking only new creations until usage is back under the limit.
 - **Untested against live Stripe:** the flow was tested with a fake Stripe client and signed test webhooks, not a live Stripe test account. Running it once with test keys is the next step (OPS-18).
 - **Grandfathered workspaces:** workspaces created before billing have no limits until they choose a plan, by design for existing data.
 

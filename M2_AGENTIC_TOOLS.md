@@ -261,7 +261,7 @@ Tip: set a free **Groq** key (`ASSISTDESK_DEFAULT_GROQ_API_KEY`) before the demo
 - Confirmation words are rule-based (English, Roman Urdu); an unusual reply (“sure thing, but…”) may be read as yes or ignored.
 - The SSRF check resolves DNS before the request (same DNS-rebinding window as webhooks); an admin can send customer data to any public API they configure.
 - Results from external APIs reach the model (trimmed and field-filtered); a hostile API could try prompt injection.
-- No OAuth connectors (Shopify, HubSpot…) yet; tools use static headers.
+- Shopify and HubSpot connectors are in Module 11 (tested against fake vendor APIs only); other external HTTP tools use static headers rather than general OAuth.
 - No appointment reminders or calendar sync; cancelling doesn't notify the customer automatically.
 - The retired-model memory is per server process.
 

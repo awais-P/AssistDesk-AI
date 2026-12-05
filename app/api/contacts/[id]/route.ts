@@ -1,8 +1,8 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { loadContactDetail } from "@/src/lib/contact-list";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { recordSessionEvent } from "@/src/lib/session-lifecycle";
 import { enqueueWebhookEvent } from "@/src/lib/webhooks";
 
@@ -57,7 +57,7 @@ export async function PATCH(request: Request, context: ContactRouteContext) {
 
   if (body.memory !== undefined) {
     // SEC-32: only managers and higher may edit or clear a customer's long-term AI memory.
-    const forbidden = requireRole(session.user, "MANAGER");
+    const forbidden = requirePermission(session.user, "contacts.manage");
 
     if (forbidden) {
       return forbidden;
@@ -117,7 +117,7 @@ export async function DELETE(request: Request, context: ContactRouteContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "contacts.manage");
 
   if (forbidden) {
     return forbidden;

@@ -23,7 +23,7 @@ to the feature areas below:
 | `leads.spec.ts` | UI-LED-01…04 | Module 8 leads, detail, CSV, settings |
 | `escalations.spec.ts` | UI-ESC-01…05 | Module 9 escalation queue, accept and hand back, settings, CSV, alerts and round-robin routing |
 | `integrations-admin.spec.ts` | UI-M11-01…05 | Module 11 audit log, API keys, custom roles, connectors, OpenAPI |
-| `billing.spec.ts` | UI-BIL-01…03 | Module 3 billing page, yearly prices, webhook signature |
+| `billing.spec.ts` | UI-BIL-01…04 | Module 3 billing page, yearly prices, webhook signature, isolated plan lifecycle |
 | `p1-fixes.spec.ts` | UI-P1-01…03 | Inbox auto-reply, automation help, security headers |
 | `voice.spec.ts` | UI-VOI-01 | A voice call (Deepgram simulated, real AI) |
 | `voice-live.spec.ts` | UI-VOI-02 | A real call with real Deepgram (opt-in: `VOICE_LIVE_WAV`) |

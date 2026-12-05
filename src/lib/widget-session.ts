@@ -1,8 +1,18 @@
+import { randomInt } from "node:crypto";
 import type { Prisma } from "@/app/generated/prisma/client";
 import type { WidgetChatbot } from "./chatbot-widget";
-import { type ContactIdentity, normalizeVisitorId, resolveContact } from "./contacts";
+import {
+  type ContactIdentity,
+  mergeContacts,
+  normalizeEmail,
+  normalizePhone,
+  normalizeVisitorId,
+  resolveContact,
+} from "./contacts";
+import { sendVisitorOtpEmail } from "./mailer";
 import { prisma } from "./prisma";
 import { RATE_LIMITS, type RateLimitResult, consumeRateLimit } from "./rate-limit";
+import { safeEqual, signPayload } from "./secrets";
 import {
   closeSession,
   getExpiryReason,
@@ -12,7 +22,37 @@ import {
   recordSessionEvent,
   startSession,
 } from "./session-lifecycle";
+import { maskEmail } from "./session-memory";
 import { WIDGET_SESSION_HEADER } from "./widget-constants";
+
+export const VISITOR_OTP_TTL_MS = 10 * 60 * 1000;
+export const MAX_VISITOR_OTP_ATTEMPTS = 5;
+
+export function generateVisitorOtpCode() {
+  return String(randomInt(100_000, 1_000_000));
+}
+
+export function hashVisitorOtp(sessionId: string, code: string) {
+  return signPayload("visitor-otp", `${sessionId}:${code}`);
+}
+
+export function verificationPromptForSession(session: {
+  pendingVerifyEmail: string | null;
+  verifyCodeExpiresAt: Date | null;
+}) {
+  if (
+    !session.pendingVerifyEmail ||
+    !session.verifyCodeExpiresAt ||
+    session.verifyCodeExpiresAt.getTime() <= Date.now()
+  ) {
+    return null;
+  }
+
+  return {
+    channel: "email" as const,
+    maskedEmail: maskEmail(session.pendingVerifyEmail),
+  };
+}
 
 /**
  * Website widget sessions (Module 5 FE-1): the widget holds a secret session token
@@ -77,7 +117,210 @@ export function serializeWidgetSession(session: WidgetSession) {
     closedReason: session.closedReason,
     continuesPrevious: Boolean(session.previousSessionId),
     leadState: session.leadState,
+    teamReadAt: session.teamReadAt?.toISOString() ?? null,
+    visitorReadAt: session.visitorReadAt?.toISOString() ?? null,
+    identityVerified: Boolean(session.identityVerifiedAt),
+    verificationRequired: verificationPromptForSession(session),
   };
+}
+
+export async function guardWidgetIdentityLinking({
+  workspaceId,
+  existingSession,
+  identity,
+}: {
+  workspaceId: string;
+  existingSession: Pick<WidgetSession, "id" | "contactId" | "identityVerifiedAt"> | null;
+  identity: ContactIdentity;
+}) {
+  const email = normalizeEmail(identity.email);
+  const phone = normalizePhone(identity.phone);
+  const visitorId = normalizeVisitorId(identity.visitorId);
+  const filters: Prisma.ContactWhereInput[] = [];
+
+  if (email) filters.push({ email });
+  if (phone) filters.push({ phone });
+
+  if (filters.length > 0 && !existingSession?.identityVerifiedAt) {
+    const existingMatch = await prisma.contact.findFirst({
+      where: { workspaceId, OR: filters },
+      orderBy: { firstSeenAt: "asc" },
+    });
+
+    if (
+      existingMatch &&
+      existingSession?.contactId !== existingMatch.id &&
+      (!visitorId || existingMatch.visitorId !== visitorId)
+    ) {
+      // SEC-31: require email OTP verification before linking to an existing customer record.
+      const visitorOnlyContact = visitorId
+        ? await resolveContact(workspaceId, { name: identity.name, visitorId }, "WEB_WIDGET")
+        : null;
+
+      return {
+        contact: visitorOnlyContact,
+        deferredVerifyContact: existingMatch,
+        submittedEmail: email,
+      };
+    }
+  }
+
+  return {
+    contact: await resolveContact(workspaceId, identity, "WEB_WIDGET"),
+    deferredVerifyContact: null,
+    submittedEmail: email,
+  };
+}
+
+export async function issueVisitorOtpChallenge({
+  sessionId,
+  workspaceId,
+  targetContact,
+  submittedEmail,
+  brandName,
+}: {
+  sessionId: string;
+  workspaceId: string;
+  targetContact: { id: string; email: string | null };
+  submittedEmail?: string | null;
+  brandName?: string;
+}) {
+  const targetEmail = targetContact.email || submittedEmail || null;
+
+  if (!targetEmail) {
+    return null;
+  }
+
+  const code = generateVisitorOtpCode();
+  const verifyCodeHash = hashVisitorOtp(sessionId, code);
+  const verifyCodeExpiresAt = new Date(Date.now() + VISITOR_OTP_TTL_MS);
+
+  await prisma.chatSession.update({
+    where: { id: sessionId },
+    data: {
+      pendingVerifyContactId: targetContact.id,
+      pendingVerifyEmail: targetEmail,
+      verifyCodeHash,
+      verifyCodeExpiresAt,
+      verifyAttempts: 0,
+    },
+    select: { id: true },
+  });
+
+  await recordSessionEvent({
+    workspaceId,
+    sessionId,
+    type: "IDENTITY_VERIFICATION_SENT",
+    detail: `Sent a verification code to ${maskEmail(targetEmail)} before linking customer history.`,
+  });
+
+  await sendVisitorOtpEmail({ email: targetEmail, code, brandName });
+
+  return {
+    channel: "email" as const,
+    maskedEmail: maskEmail(targetEmail),
+  };
+}
+
+export async function verifyVisitorOtpChallenge({
+  workspaceId,
+  session,
+  code,
+}: {
+  workspaceId: string;
+  session: WidgetSession;
+  code: string;
+}): Promise<
+  | { ok: true; session: WidgetSession }
+  | { ok: false; error: string; status: number }
+> {
+  if (!session.pendingVerifyContactId || !session.verifyCodeHash || !session.verifyCodeExpiresAt) {
+    return { ok: false, error: "No pending email verification found.", status: 400 };
+  }
+
+  if (session.verifyCodeExpiresAt.getTime() <= Date.now()) {
+    return {
+      ok: false,
+      error: "This verification code has expired. Request a new code to continue.",
+      status: 400,
+    };
+  }
+
+  if (session.verifyAttempts >= MAX_VISITOR_OTP_ATTEMPTS) {
+    return {
+      ok: false,
+      error: "Too many incorrect codes. Request a new verification code.",
+      status: 429,
+    };
+  }
+
+  const trimmed = code.trim();
+  const expected = hashVisitorOtp(session.id, trimmed);
+
+  if (!/^\d{6}$/.test(trimmed) || !safeEqual(expected, session.verifyCodeHash)) {
+    const nextAttempts = session.verifyAttempts + 1;
+    await prisma.chatSession.update({
+      where: { id: session.id },
+      data: {
+        verifyAttempts: nextAttempts,
+        ...(nextAttempts >= MAX_VISITOR_OTP_ATTEMPTS ? { verifyCodeHash: null } : {}),
+      },
+      select: { id: true },
+    });
+
+    return {
+      ok: false,
+      error:
+        nextAttempts >= MAX_VISITOR_OTP_ATTEMPTS
+          ? "Too many incorrect codes. Request a new verification code."
+          : "The verification code does not match. Check your email and try again.",
+      status: nextAttempts >= MAX_VISITOR_OTP_ATTEMPTS ? 429 : 400,
+    };
+  }
+
+  const targetContact = await prisma.contact.findFirst({
+    where: { id: session.pendingVerifyContactId, workspaceId },
+  });
+
+  if (!targetContact) {
+    return { ok: false, error: "Customer record no longer exists.", status: 404 };
+  }
+
+  if (session.contactId && session.contactId !== targetContact.id) {
+    await mergeContacts(workspaceId, targetContact.id, session.contactId);
+  } else if (session.visitorId && !targetContact.visitorId) {
+    await prisma.contact.update({
+      where: { id: targetContact.id },
+      data: { visitorId: session.visitorId },
+      select: { id: true },
+    });
+  }
+
+  const updated = await prisma.chatSession.update({
+    where: { id: session.id },
+    data: {
+      contactId: targetContact.id,
+      customerEmail: targetContact.email ?? session.pendingVerifyEmail ?? session.customerEmail,
+      customerPhone: targetContact.phone ?? session.customerPhone,
+      identityVerifiedAt: new Date(),
+      pendingVerifyContactId: null,
+      pendingVerifyEmail: null,
+      verifyCodeHash: null,
+      verifyCodeExpiresAt: null,
+      verifyAttempts: 0,
+    },
+    include: sessionInclude,
+  });
+
+  await recordSessionEvent({
+    workspaceId,
+    sessionId: updated.id,
+    contactId: targetContact.id,
+    type: "IDENTITY_LINKED",
+    detail: "Customer verified email via one-time code; conversation linked to their customer record.",
+  });
+
+  return { ok: true, session: updated };
 }
 
 type SessionForMessage =
@@ -88,13 +331,15 @@ type SessionForMessage =
       newToken: string | null;
       started: boolean;
       previous: { id: string; closedReason: string | null } | null;
+      verificationRequired: { channel: "email"; maskedEmail: string } | null;
     }
   | { ok: false; rateLimit: RateLimitResult };
 
 /**
  * Returns the session a new customer message belongs to. Continues the open session,
  * or starts a new one (linked to the previous session and the same Contact) when there
- * is none or the old one expired/closed. Also links the customer's identity.
+ * is none or the old one expired/closed. Existing customer records require email OTP
+ * verification (SEC-31) before linking from an unverified browser.
  */
 export async function getSessionForMessage({
   chatbot,
@@ -111,30 +356,50 @@ export async function getSessionForMessage({
   channel?: "WEB_WIDGET" | "VOICE";
 }): Promise<SessionForMessage> {
   const existing = await loadWidgetSession(chatbot, token);
-  const contact = await resolveContact(chatbot.workspaceId, identity, "WEB_WIDGET");
+  const { contact, deferredVerifyContact, submittedEmail } = await guardWidgetIdentityLinking({
+    workspaceId: chatbot.workspaceId,
+    existingSession: existing,
+    identity,
+  });
   const visitorId = normalizeVisitorId(identity.visitorId);
 
   if (existing && existing.status !== "CLOSED") {
     const updates: Prisma.ChatSessionUpdateInput = {};
 
     if (contact && existing.contactId !== contact.id) updates.contact = { connect: { id: contact.id } };
-    // Only fill in or change details the visitor actually sent; never wipe them.
+    // Only fill in details immediately when identity linking wasn't held for OTP verification.
     if (identity.name && identity.name !== existing.customerName) updates.customerName = identity.name;
-    if (identity.email && identity.email !== existing.customerEmail) updates.customerEmail = identity.email;
-    if (identity.phone && identity.phone !== existing.customerPhone) updates.customerPhone = identity.phone;
+    if (!deferredVerifyContact) {
+      if (identity.email && identity.email !== existing.customerEmail) updates.customerEmail = identity.email;
+      if (identity.phone && identity.phone !== existing.customerPhone) updates.customerPhone = identity.phone;
+    }
     if (visitorId && !existing.visitorId) updates.visitorId = visitorId;
 
-    if (Object.keys(updates).length === 0) {
-      return { ok: true, session: existing, newToken: null, started: false, previous: null };
-    }
+    let session =
+      Object.keys(updates).length === 0
+        ? existing
+        : await prisma.chatSession.update({
+            where: { id: existing.id },
+            data: updates,
+            include: sessionInclude,
+          });
 
-    const session = await prisma.chatSession.update({
-      where: { id: existing.id },
-      data: updates,
-      include: sessionInclude,
-    });
+    let verificationRequired = verificationPromptForSession(session);
 
-    if (contact && existing.contactId !== contact.id) {
+    if (deferredVerifyContact) {
+      verificationRequired =
+        (await issueVisitorOtpChallenge({
+          sessionId: session.id,
+          workspaceId: chatbot.workspaceId,
+          targetContact: deferredVerifyContact,
+          submittedEmail,
+          brandName: chatbot.name,
+        })) ?? verificationRequired;
+      session = await prisma.chatSession.findUniqueOrThrow({
+        where: { id: session.id },
+        include: sessionInclude,
+      });
+    } else if (contact && existing.contactId !== contact.id) {
       await recordSessionEvent({
         workspaceId: chatbot.workspaceId,
         sessionId: session.id,
@@ -144,7 +409,14 @@ export async function getSessionForMessage({
       });
     }
 
-    return { ok: true, session, newToken: null, started: false, previous: null };
+    return {
+      ok: true,
+      session,
+      newToken: null,
+      started: false,
+      previous: null,
+      verificationRequired,
+    };
   }
 
   const newSessionLimit = await consumeRateLimit(
@@ -160,15 +432,28 @@ export async function getSessionForMessage({
     workspaceId: chatbot.workspaceId,
     channel,
     chatbotId: chatbot.id,
-    contactId: contact?.id ?? existing?.contactId ?? null,
+    contactId: contact?.id ?? (!deferredVerifyContact ? existing?.contactId ?? null : null),
     customerName: identity.name ?? existing?.customerName ?? null,
-    customerEmail: identity.email ?? existing?.customerEmail ?? null,
-    customerPhone: identity.phone ?? existing?.customerPhone ?? null,
+    customerEmail: deferredVerifyContact ? existing?.customerEmail ?? null : identity.email ?? existing?.customerEmail ?? null,
+    customerPhone: deferredVerifyContact ? existing?.customerPhone ?? null : identity.phone ?? existing?.customerPhone ?? null,
     previousSessionId: existing?.id ?? null,
     clientIpHash,
     visitorId,
     withToken: true,
   });
+
+  let verificationRequired: { channel: "email"; maskedEmail: string } | null = null;
+
+  if (deferredVerifyContact) {
+    verificationRequired = await issueVisitorOtpChallenge({
+      sessionId: session.id,
+      workspaceId: chatbot.workspaceId,
+      targetContact: deferredVerifyContact,
+      submittedEmail,
+      brandName: chatbot.name,
+    });
+  }
+
   const withPolicy = await prisma.chatSession.findUniqueOrThrow({
     where: { id: session.id },
     include: sessionInclude,
@@ -180,5 +465,6 @@ export async function getSessionForMessage({
     newToken,
     started: true,
     previous: existing ? { id: existing.id, closedReason: existing.closedReason } : null,
+    verificationRequired: verificationRequired ?? verificationPromptForSession(withPolicy),
   };
 }

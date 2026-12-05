@@ -3,7 +3,6 @@ import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentSession } from "@/src/lib/auth";
 import { can } from "@/src/lib/permissions";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole } from "@/src/lib/rbac";
 
 const PAGE_SIZE = 25;
 const VIEWS = { pending: ["PENDING", "FAILED"], decided: ["REFUNDED", "APPROVED", "DECLINED"], all: null } as const;
@@ -77,6 +76,6 @@ export async function GET(request: Request) {
     refundWindowDays: settings?.refundWindowDays ?? 30,
     shopifyConnected: store > 0,
     canDecide: can(session.user, "refunds.approve"),
-    canEditSettings: hasRole(session.user.role, "ADMIN"),
+    canEditSettings: can(session.user, "integrations.manage"),
   });
 }

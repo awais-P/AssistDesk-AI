@@ -3,18 +3,18 @@ import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/src/lib/auth";
 import { getConfiguredEmbeddingModel } from "@/src/lib/embeddings";
 import { recoverStaleKnowledgeJobs } from "@/src/lib/knowledge-indexing";
+import { can } from "@/src/lib/permissions";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole } from "@/src/lib/rbac";
 import { isPineconeConfigured } from "@/src/lib/vector-store";
 import { KnowledgeBaseClient } from "@/src/components/dashboard/knowledge-base-client";
 import KnowledgeBaseLoading from "./loading";
 
 async function AsyncKnowledgeBaseContent({
   workspaceId,
-  role,
+  canManage,
 }: {
   workspaceId: string;
-  role: string;
+  canManage: boolean;
 }) {
   // Re-queue jobs interrupted by a server restart so the list heals itself.
   try {
@@ -65,7 +65,7 @@ async function AsyncKnowledgeBaseContent({
   return (
     <KnowledgeBaseClient
       initialSources={sources}
-      canManage={hasRole(role, "MANAGER")}
+      canManage={canManage}
       pineconeConfigured={isPineconeConfigured()}
       embeddingModel={getConfiguredEmbeddingModel()}
     />
@@ -83,7 +83,7 @@ export default async function KnowledgeBasePage() {
     <Suspense fallback={<KnowledgeBaseLoading />}>
       <AsyncKnowledgeBaseContent
         workspaceId={session.user.workspaceId}
-        role={session.user.role}
+        canManage={can(session.user, "knowledge.manage")}
       />
     </Suspense>
   );

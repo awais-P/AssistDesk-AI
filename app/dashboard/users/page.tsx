@@ -1,15 +1,10 @@
+import { can } from "@/src/lib/permissions";
+import { assignableRoles, canAssignRole, canManageMember, roleDescriptions } from "@/src/lib/rbac";
 import { redirect } from "next/navigation";
 import { UsersWorkspace } from "@/src/components/dashboard/users-workspace";
 import { getCurrentSession } from "@/src/lib/auth";
 import { PRESENCE_WINDOW_MS } from "@/src/lib/presence";
 import { prisma } from "@/src/lib/prisma";
-import {
-  assignableRoles,
-  canAssignRole,
-  canManageMember,
-  hasRole,
-  roleDescriptions,
-} from "@/src/lib/rbac";
 
 export default async function UsersPage() {
   const session = await getCurrentSession();
@@ -28,6 +23,7 @@ export default async function UsersPage() {
         fullName: true,
         email: true,
         role: true,
+        skills: true,
         isActive: true,
         mustChangePassword: true,
         lastSeenAt: true,
@@ -62,9 +58,9 @@ export default async function UsersPage() {
     }
   }
 
-  const actor = { id: session.user.id, role: session.user.role };
+  const actor = { id: session.user.id, role: session.user.role, customRole: session.user.customRole };
   // Only admins and the owner can invite or change members (enforced again by the API).
-  const canManageTeam = hasRole(actor.role, "ADMIN");
+  const canManageTeam = can(actor, "team.manage");
   const actorAssignableRoles = canManageTeam
     ? assignableRoles.filter((role) => canAssignRole(actor, role))
     : [];
@@ -79,6 +75,7 @@ export default async function UsersPage() {
           fullName: user.fullName,
           email: user.email,
           role: user.role,
+          skills: user.skills,
           isActive: user.isActive,
           mustChangePassword: user.mustChangePassword,
           createdAt: user.createdAt.toISOString(),

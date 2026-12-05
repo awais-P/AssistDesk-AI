@@ -38,6 +38,7 @@ type SettingsWorkspaceProps = {
     timezone: string;
     supportSignature: string;
     crossChannelMemory: boolean;
+    auditRetentionDays: number | null;
   };
   workspaceInfo: {
     slug: string;
@@ -69,6 +70,9 @@ export function SettingsWorkspace({
   );
   const [crossChannelMemory, setCrossChannelMemory] = useState(
     initialSettings.crossChannelMemory,
+  );
+  const [auditRetentionDays, setAuditRetentionDays] = useState<string>(
+    initialSettings.auditRetentionDays ? String(initialSettings.auditRetentionDays) : "",
   );
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -104,6 +108,7 @@ export function SettingsWorkspace({
           timezone,
           supportSignature,
           crossChannelMemory,
+          auditRetentionDays: auditRetentionDays ? Number(auditRetentionDays) : null,
         }),
       });
 
@@ -279,6 +284,31 @@ export function SettingsWorkspace({
                         {zone.replace(/_/g, " ")}
                       </option>
                     ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="settings-audit-retention"
+                    className="mb-2 block text-sm font-medium text-white"
+                  >
+                    Audit log retention
+                  </label>
+                  <select
+                    id="settings-audit-retention"
+                    value={auditRetentionDays}
+                    onChange={(event) => setAuditRetentionDays(event.target.value)}
+                    className={`${inputClass} border-white/10`}
+                  >
+                    <option value="">Keep forever</option>
+                    <option value="30">Delete entries older than 30 days</option>
+                    <option value="90">Delete entries older than 90 days</option>
+                    <option value="180">Delete entries older than 180 days</option>
+                    <option value="365">Delete entries older than 365 days</option>
+                    {auditRetentionDays && !["30", "90", "180", "365"].includes(auditRetentionDays) ? (
+                      <option value={auditRetentionDays}>
+                        Delete entries older than {auditRetentionDays} days
+                      </option>
+                    ) : null}
                   </select>
                 </div>
               </div>

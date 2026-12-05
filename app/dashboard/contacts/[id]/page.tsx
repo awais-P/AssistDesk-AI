@@ -1,9 +1,9 @@
+import { can } from "@/src/lib/permissions";
 import { notFound, redirect } from "next/navigation";
 import { ContactDetailWorkspace } from "@/src/components/dashboard/contact-detail-workspace";
 import { getCurrentSession } from "@/src/lib/auth";
 import { loadContactDetail } from "@/src/lib/contact-list";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole } from "@/src/lib/rbac";
 
 type ContactDetailPageProps = {
   params: Promise<{
@@ -48,7 +48,7 @@ export default async function ContactDetailPage({ params }: ContactDetailPagePro
     <ContactDetailWorkspace
       initialDetail={detail}
       timeZone={resolveTimeZone(settings?.timezone)}
-      canErase={hasRole(session.user.role, "MANAGER")}
+      canErase={can(session.user, "contacts.manage")}
     />
   );
 }

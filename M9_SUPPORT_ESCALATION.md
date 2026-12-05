@@ -201,10 +201,10 @@ Run: `npx vitest run tests/unit/escalation.test.ts` · `npx vitest run --config 
 
 ## 8. Limitations and future work
 
-- **Voice (FE-2):** the brief cannot include a live call transcript until the voice channel exists (M6).
+- **Voice (FE-2):** implemented with Module 6 — voice calls persist transcript turns so escalation briefs include what was said on the call.
 - The sentiment scorer is lexicon-based. It handles the three languages and common phrasing, but not sarcasm or every spelling of Roman Urdu. The threshold and trigger phrases let a business tune it, and the AI can still hand over on its own judgement.
-- Queues are per workspace; there is no routing to teams or skills, and no round-robin auto-assignment yet.
-- Notifications are in-app (bell); email/Slack alerts for escalations reuse nothing from M8 yet.
+- Queues are per workspace with round-robin auto-assignment (`assignEscalation` routing); skill/topic-based routing to specific teams is optional future work.
+- Notifications cover in-app bell alerts, team emails (`ASSISTDESK_SMTP_*` / `BREVO_API_KEY`), and Slack alerts.
 - The concurrency test runs on the PGlite test database, which serialises connections, so it proves the logic but not the row lock under real parallel load (same note as OPS-10). The `FOR UPDATE` lock is standard PostgreSQL behaviour.
 - The SLA check runs in the server process; with several server instances each runs it, which is safe (a breach is flagged once) but redundant.
 

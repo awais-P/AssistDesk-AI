@@ -1,6 +1,6 @@
+import { can } from "@/src/lib/permissions";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/src/lib/auth";
-import { hasRole } from "@/src/lib/rbac";
 import { prisma } from "@/src/lib/prisma";
 import {
   integrationInclude,
@@ -73,7 +73,7 @@ export default async function IntegrationsPage() {
       // token reach the browser only for Admins and Owners (SEC-19).
       initialIntegrations={integrations.map((integration) =>
         serializeIntegration(integration, {
-          includeSecrets: hasRole(session.user.role, "ADMIN"),
+          includeSecrets: can(session.user, "integrations.manage"),
         }),
       )}
       inboxes={inboxes}

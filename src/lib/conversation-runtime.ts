@@ -183,7 +183,7 @@ export async function generateSessionReply({
           },
           stream,
         })
-      : await generateAgentReply({ agent: runtimeAgent, question, sources, history, channel, memory, stream });
+      : await generateAgentReply({ agent: runtimeAgent, question, sources, history, channel, memory, stream, workspaceId });
   const firstTokenMs = measured.firstTokenMs;
   // Response time as the customer feels it: from here (loading included) to the full reply.
   const totalMs = Date.now() - startedAt;

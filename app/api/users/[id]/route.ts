@@ -1,8 +1,10 @@
+import { requirePermission } from "@/src/lib/access";
+import { canAssignRole, canManageMember } from "@/src/lib/rbac";
 import { NextResponse } from "next/server";
 import { getCurrentSession, revokeUserSessions } from "@/src/lib/auth";
 import { auditUser } from "@/src/lib/audit";
+import { normalizeSkills } from "@/src/lib/escalation-routing";
 import { prisma } from "@/src/lib/prisma";
-import { canAssignRole, canManageMember, requireRole } from "@/src/lib/rbac";
 
 type UserRouteContext = {
   params: Promise<{
@@ -15,6 +17,7 @@ type UpdateUserPayload = {
   isActive?: unknown;
   /** Module 11 FE-4: an admin-defined role, or null for the built-in role only. */
   customRoleId?: unknown;
+  skills?: unknown;
 };
 
 const publicUserSelect = {
@@ -23,6 +26,7 @@ const publicUserSelect = {
   username: true,
   email: true,
   role: true,
+  skills: true,
   isActive: true,
   mustChangePassword: true,
   lastSeenAt: true,
@@ -44,7 +48,7 @@ export async function PATCH(request: Request, context: UserRouteContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "team.manage");
 
   if (forbidden) {
     return forbidden;
@@ -58,7 +62,12 @@ export async function PATCH(request: Request, context: UserRouteContext) {
     return NextResponse.json({ error: "User not found." }, { status: 404 });
   }
 
-  if (!canManageMember(session.user, target)) {
+  const editingPrivileges =
+    typeof body.role !== "undefined" ||
+    typeof body.isActive !== "undefined" ||
+    typeof body.customRoleId !== "undefined";
+
+  if (editingPrivileges && !canManageMember(session.user, target)) {
     return NextResponse.json(
       {
         error:
@@ -70,7 +79,7 @@ export async function PATCH(request: Request, context: UserRouteContext) {
     );
   }
 
-  const data: { role?: "ADMIN" | "MANAGER" | "AGENT"; isActive?: boolean; customRoleId?: string | null } = {};
+  const data: { role?: "ADMIN" | "MANAGER" | "AGENT"; isActive?: boolean; customRoleId?: string | null; skills?: string[] } = {};
   let customRoleName: string | null = null;
 
   if (typeof body.role !== "undefined") {
@@ -118,11 +127,33 @@ export async function PATCH(request: Request, context: UserRouteContext) {
     data.isActive = body.isActive;
   }
 
+  if (typeof body.skills !== "undefined") {
+    const parsedSkills = normalizeSkills(body.skills);
+
+    if (!parsedSkills) {
+      return NextResponse.json({ error: "skills must be a list of skill tags." }, { status: 400 });
+    }
+
+    data.skills = parsedSkills;
+  }
+
   const user = await prisma.user.update({
     where: { id },
     data,
     select: publicUserSelect,
   });
+
+  if (data.skills) {
+    await auditUser(session.user, {
+      action: "user.skills_updated",
+      category: "users",
+      summary: `${session.user.fullName} updated skills for ${user.fullName}`,
+      targetType: "user",
+      targetId: id,
+      metadata: { skills: data.skills },
+      request,
+    });
+  }
 
   if (data.isActive === false) {
     await revokeUserSessions(id);
@@ -175,7 +206,7 @@ export async function DELETE(request: Request, context: UserRouteContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "team.manage");
 
   if (forbidden) {
     return forbidden;

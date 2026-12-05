@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { listEscalations } from "@/src/lib/escalation-queries";
 import { prisma } from "@/src/lib/prisma";
+import { publishConversationEvent } from "@/src/lib/realtime";
 import { getIdleTimeoutMinutes, getSessionExpiresAt } from "@/src/lib/session-lifecycle";
 import { buildCustomerContext } from "@/src/lib/session-memory";
 
@@ -56,6 +57,22 @@ export async function GET(_request: Request, context: ChatSessionContextRouteCon
 
   if (!chatSession) {
     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+  }
+
+  if (
+    chatSession.status !== "CLOSED" &&
+    (!chatSession.teamReadAt || chatSession.lastActivityAt.getTime() > chatSession.teamReadAt.getTime())
+  ) {
+    await prisma.chatSession.update({
+      where: { id: chatSession.id },
+      data: { teamReadAt: new Date() },
+      select: { id: true },
+    });
+    publishConversationEvent({
+      workspaceId: chatSession.workspaceId,
+      sessionId: chatSession.id,
+      type: "session",
+    });
   }
 
   const contactId = chatSession.contactId;

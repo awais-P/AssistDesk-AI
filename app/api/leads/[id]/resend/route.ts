@@ -1,7 +1,7 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { loadLead, recordLeadEvent } from "@/src/lib/leads";
-import { requireRole } from "@/src/lib/rbac";
 import { enqueueWebhookEvent } from "@/src/lib/webhooks";
 
 type LeadResendRouteContext = {
@@ -18,7 +18,7 @@ export async function POST(_request: Request, context: LeadResendRouteContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "contacts.manage");
 
   if (forbidden) {
     return forbidden;

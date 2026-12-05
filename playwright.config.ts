@@ -10,6 +10,29 @@ if (!process.env.E2E_BASE_URL && process.env.DEMO_PORT) {
   process.env.E2E_BASE_URL = `http://localhost:${process.env.DEMO_PORT}`;
 }
 
+const chromePaths = [
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  ...(process.env.LOCALAPPDATA ? [`${process.env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe`] : []),
+];
+const edgePaths = [
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+];
+const playwrightChromiumPaths = process.env.LOCALAPPDATA
+  ? [`${process.env.LOCALAPPDATA}\\ms-playwright\\chromium_headless_shell-1187\\chrome-win\\headless_shell.exe`]
+  : [];
+const resolvedChannel =
+  process.env.PLAYWRIGHT_CHANNEL !== undefined
+    ? process.env.PLAYWRIGHT_CHANNEL || undefined
+    : process.platform !== "win32" || chromePaths.some((p) => existsSync(p))
+      ? "chrome"
+      : playwrightChromiumPaths.some((p) => existsSync(p))
+        ? undefined
+        : edgePaths.some((p) => existsSync(p))
+          ? "msedge"
+          : undefined;
+
 /**
  * Browser UI tests (system level). They drive a running AssistDesk server in
  * Chrome, the way a user would, and check the screen-level requirements of the
@@ -34,7 +57,7 @@ export default defineConfig({
   reporter: [["list"], ["json", { outputFile: "test-results/ui-results.json" }], ["html", { open: "never", outputFolder: "playwright-report" }]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
-    channel: "chrome",
+    ...(resolvedChannel ? { channel: resolvedChannel } : {}),
     headless: true,
     viewport: { width: 1440, height: 900 },
     navigationTimeout: 90_000,

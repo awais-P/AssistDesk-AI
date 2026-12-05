@@ -11,6 +11,7 @@ type UserItem = {
   fullName: string;
   email: string;
   role: WorkspaceRole;
+  skills?: string[];
   isActive: boolean;
   mustChangePassword: boolean;
   createdAt: string;
@@ -318,7 +319,7 @@ export function UsersWorkspace({
 
   async function updateUser(
     user: UserItem,
-    values: { role?: AssignableRole; isActive?: boolean },
+    values: { role?: AssignableRole; isActive?: boolean; skills?: string[] },
     successMessage: string,
   ) {
     setMenu(null);
@@ -567,6 +568,18 @@ export function UsersWorkspace({
                               ) : null}
                             </p>
                             <p className="mt-1 truncate text-slate-400">{user.email}</p>
+                            {user.skills?.length ? (
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {user.skills.map((skill) => (
+                                  <span
+                                    key={skill}
+                                    className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-200"
+                                  >
+                                    {skill}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       </td>
@@ -715,6 +728,31 @@ export function UsersWorkspace({
               Make {roleLabels[role]}
             </button>
           ))}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const current = (menuUser.skills ?? []).join(", ");
+              const entered = window.prompt(
+                `Routing skills for ${menuUser.fullName} (comma-separated, e.g. billing, refunds, technical):`,
+                current,
+              );
+              if (entered !== null) {
+                const skills = entered
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+                void updateUser(
+                  menuUser,
+                  { skills },
+                  `Updated routing skills for ${menuUser.fullName}.`,
+                );
+              }
+            }}
+            className="block w-full rounded-lg px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-white/5"
+          >
+            Edit skills
+          </button>
           <button
             type="button"
             role="menuitem"

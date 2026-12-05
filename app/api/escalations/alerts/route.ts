@@ -1,8 +1,14 @@
+import type { Prisma } from "@/app/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/src/lib/access";
 import { auditUser } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
-import { ESCALATION_ROUTINGS, type EscalationRouting } from "@/src/lib/escalation-routing";
+import {
+  DEFAULT_SKILL_RULES,
+  ESCALATION_ROUTINGS,
+  type EscalationRouting,
+  parseSkillRules,
+} from "@/src/lib/escalation-routing";
 import { normalizeEmail } from "@/src/lib/identity";
 import { isPlatformEmailConfigured } from "@/src/lib/mailer";
 import { can } from "@/src/lib/permissions";
@@ -25,12 +31,13 @@ async function readAlertSettings(workspaceId: string) {
         escalationRouting: true,
         escalationRoutingUserIds: true,
         escalationRoutingOnlineOnly: true,
+        escalationSkillRules: true,
       },
     }),
     prisma.user.findMany({
       where: { workspaceId, isActive: true },
       orderBy: { fullName: "asc" },
-      select: { id: true, fullName: true, role: true, lastSeenAt: true, customRole: { select: { permissions: true, deniedPermissions: true } } },
+      select: { id: true, fullName: true, role: true, skills: true, lastSeenAt: true, customRole: { select: { permissions: true, deniedPermissions: true } } },
     }),
   ]);
   const onlineSince = Date.now() - PRESENCE_WINDOW_MS;
@@ -44,12 +51,19 @@ async function readAlertSettings(workspaceId: string) {
       routing: (settings?.escalationRouting ?? "QUEUE") as EscalationRouting,
       routingUserIds: settings?.escalationRoutingUserIds ?? [],
       onlineOnly: settings?.escalationRoutingOnlineOnly ?? true,
+      skillRules: parseSkillRules(settings?.escalationSkillRules) ?? DEFAULT_SKILL_RULES,
       emailConfigured: isPlatformEmailConfigured(),
     },
     // Only people who may handle conversations can be in the rotation.
     members: users
       .filter((user) => can(user, "tickets.handle"))
-      .map((user) => ({ id: user.id, fullName: user.fullName, role: user.role, online: Boolean(user.lastSeenAt && user.lastSeenAt.getTime() >= onlineSince) })),
+      .map((user) => ({
+        id: user.id,
+        fullName: user.fullName,
+        role: user.role,
+        skills: user.skills,
+        online: Boolean(user.lastSeenAt && user.lastSeenAt.getTime() >= onlineSince),
+      })),
   };
 }
 
@@ -71,6 +85,7 @@ type AlertPayload = {
   routing?: unknown;
   routingUserIds?: unknown;
   onlineOnly?: unknown;
+  skillRules?: unknown;
 };
 
 export async function PATCH(request: Request) {
@@ -95,6 +110,7 @@ export async function PATCH(request: Request) {
     escalationRouting?: EscalationRouting;
     escalationRoutingUserIds?: string[];
     escalationRoutingOnlineOnly?: boolean;
+    escalationSkillRules?: Prisma.InputJsonValue;
   } = {};
 
   if (body.notifyEmails !== undefined) {
@@ -140,9 +156,17 @@ export async function PATCH(request: Request) {
 
   if (body.routing !== undefined) {
     if (!ESCALATION_ROUTINGS.includes(body.routing as EscalationRouting)) {
-      return NextResponse.json({ error: 'Routing must be "QUEUE" or "ROUND_ROBIN".' }, { status: 400 });
+      return NextResponse.json({ error: 'Routing must be "QUEUE", "ROUND_ROBIN", or "SKILL_BASED".' }, { status: 400 });
     }
     data.escalationRouting = body.routing as EscalationRouting;
+  }
+
+  if (body.skillRules !== undefined) {
+    const parsedRules = parseSkillRules(body.skillRules);
+    if (!parsedRules) {
+      return NextResponse.json({ error: "Skill rules must be a list of { skill, keywords } objects." }, { status: 400 });
+    }
+    data.escalationSkillRules = parsedRules as unknown as Prisma.InputJsonValue;
   }
 
   if (body.routingUserIds !== undefined) {

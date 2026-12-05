@@ -19,6 +19,7 @@ import {
 import { chunkDocument, chunkEmbeddingText } from "./knowledge-chunking";
 import { createNotification } from "./notifications";
 import { prisma } from "./prisma";
+import { deleteCloudUploadByUrl, uploadBufferToCloud } from "./uploads";
 import {
   canUsePinecone,
   deleteSourceVectors,
@@ -38,6 +39,7 @@ type StoredKnowledgeFile = {
   mimeType: string | null;
   fileSize: number;
   storagePath: string;
+  storageUrl: string | null;
 };
 
 type IndexingSource = {
@@ -49,6 +51,7 @@ type IndexingSource = {
   fileName: string | null;
   mimeType: string | null;
   storagePath: string | null;
+  storageUrl: string | null;
   rawText: string | null;
   crawlMode: string;
   maxPages: number;
@@ -163,6 +166,12 @@ export async function saveKnowledgeSourceFile({
   const storagePath = textToRelativeStoragePath(workspaceId, safeFileName);
   const absolutePath = resolveStoragePath(storagePath);
   const bytes = Buffer.from(await file.arrayBuffer());
+  const storageUrl = await uploadBufferToCloud({
+    bytes,
+    fileName: safeFileName,
+    mimeType: file.type || "application/octet-stream",
+    folder: "knowledge",
+  });
 
   await mkdir(workspaceDirectory, { recursive: true });
   await writeFile(absolutePath, bytes);
@@ -172,10 +181,16 @@ export async function saveKnowledgeSourceFile({
     mimeType: file.type || null,
     fileSize: bytes.byteLength,
     storagePath,
+    storageUrl,
   };
 }
 
-export async function deleteStoredKnowledgeFile(storagePath: string | null) {
+export async function deleteStoredKnowledgeFile(
+  storagePath: string | null,
+  storageUrl?: string | null,
+) {
+  await deleteCloudUploadByUrl(storageUrl);
+
   if (!storagePath) {
     return;
   }
@@ -187,12 +202,32 @@ export async function deleteStoredKnowledgeFile(storagePath: string | null) {
   }
 }
 
-async function extractTextFromStoredFile(source: IndexingSource) {
-  if (!source.storagePath) {
-    throw new Error("No stored file is attached to this knowledge source.");
+async function loadStoredKnowledgeBuffer(source: IndexingSource): Promise<Buffer> {
+  if (source.storagePath) {
+    try {
+      return await readFile(resolveStoragePath(source.storagePath));
+    } catch (error) {
+      if (!source.storageUrl) {
+        throw error;
+      }
+    }
   }
 
-  const buffer = await readFile(resolveStoragePath(source.storagePath));
+  if (source.storageUrl) {
+    const response = await fetch(source.storageUrl, { signal: AbortSignal.timeout(30_000) });
+
+    if (!response.ok) {
+      throw new Error(`Could not fetch stored knowledge file from cloud storage (${response.status}).`);
+    }
+
+    return Buffer.from(await response.arrayBuffer());
+  }
+
+  throw new Error("No stored file is attached to this knowledge source.");
+}
+
+async function extractTextFromStoredFile(source: IndexingSource) {
+  const buffer = await loadStoredKnowledgeBuffer(source);
   const text = await extractDocumentText({
     buffer,
     fileName: source.fileName,
@@ -245,6 +280,7 @@ async function readSourceForIndexing(sourceId: string) {
       fileName: true,
       mimeType: true,
       storagePath: true,
+      storageUrl: true,
       rawText: true,
       crawlMode: true,
       maxPages: true,

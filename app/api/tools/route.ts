@@ -1,7 +1,8 @@
+import { can } from "@/src/lib/permissions";
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole, requireRole } from "@/src/lib/rbac";
 import { HTTP_METHODS } from "@/src/lib/tools/http-tool";
 import { ensureBuiltInTools } from "@/src/lib/tools/registry";
 import {
@@ -24,7 +25,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
 
   if (forbidden) {
     return forbidden;
@@ -48,7 +49,7 @@ export async function GET() {
     agents,
     templates: httpToolTemplates(),
     methods: HTTP_METHODS,
-    canManageHttp: hasRole(session.user.role, "ADMIN"),
+    canManageHttp: can(session.user, "integrations.manage"),
     limits: { customTools: MAX_CUSTOM_TOOLS },
   });
 }
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;

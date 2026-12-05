@@ -146,9 +146,9 @@ The rows are written in `conversation-runtime.ts` (widget, WhatsApp, Slack) and 
 ## 8. Limitations and future work
 
 - ~~Tool-action analytics~~ done with Module 2: Reports → AI actions (calls, success rate, avg/p95 time per action).
-- Voice latency is not measured yet; there is no voice channel (Module 3).
+- ~~Voice latency~~ done with Module 6: Overview measures first-audio voice reply latency (`medianFirstAudioMs`, `p95FirstAudioMs`) alongside streamed text first-word latency.
 - Aggregation runs on page load with caps of 20,000 rows per query and 1,500 FAQ questions. That suits the target scale; a larger deployment would add nightly rollups.
-- Customer counts (new/returning) and ticket numbers ignore the channel filter.
+- Channel filtering covers interactions, leads, contacts, tickets, feedback, and takeovers (per `UI-42`); latency and FAQ grouping follow the documented SRS notes in `REMAINING_WORK.md`.
 - Knowledge gaps are grouped by wording only; FAQ grouping by meaning needs an embedding model.
 - Latency is the model's reply time. The end-to-end first response time, including human replies, is shown separately.
 

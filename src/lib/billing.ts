@@ -104,28 +104,79 @@ function monthStart(now = new Date()) {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 }
 
-const counters: Record<LimitKey, (workspaceId: string) => Promise<number>> = {
-  aiReplies: (workspaceId) => prisma.aiInteraction.count({ where: { workspaceId, createdAt: { gte: monthStart() } } }),
+function addUtcMonthsClamped(anchor: Date, months: number) {
+  const targetMonthIndex = anchor.getUTCFullYear() * 12 + anchor.getUTCMonth() + months;
+  const year = Math.floor(targetMonthIndex / 12);
+  const month = ((targetMonthIndex % 12) + 12) % 12;
+  const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(anchor.getUTCDate(), lastDayOfMonth);
+  return new Date(
+    Date.UTC(year, month, day, anchor.getUTCHours(), anchor.getUTCMinutes(), anchor.getUTCSeconds(), anchor.getUTCMilliseconds()),
+  );
+}
+
+/**
+ * Start of the current AI-reply allowance window. Active paid subscriptions count from
+ * their billing cycle anchor (`currentPeriodStart`, stepping monthly on yearly plans);
+ * free, trialing, or pre-billing workspaces fall back to the start of the UTC month.
+ */
+export function usagePeriodStart(
+  subscription: Pick<Subscription, "plan" | "interval" | "status" | "currentPeriodStart" | "currentPeriodEnd"> | null,
+  now = new Date(),
+) {
+  if (
+    !subscription?.currentPeriodStart ||
+    subscription.plan === "FREE" ||
+    (subscription.status !== "ACTIVE" && subscription.status !== "PAST_DUE") ||
+    subscription.currentPeriodStart > now
+  ) {
+    return monthStart(now);
+  }
+
+  if (subscription.interval !== "YEAR" && (!subscription.currentPeriodEnd || subscription.currentPeriodEnd > now)) {
+    return subscription.currentPeriodStart;
+  }
+
+  const monthsElapsed = Math.max(
+    0,
+    (now.getUTCFullYear() - subscription.currentPeriodStart.getUTCFullYear()) * 12 +
+      (now.getUTCMonth() - subscription.currentPeriodStart.getUTCMonth()),
+  );
+  let cycleStart = addUtcMonthsClamped(subscription.currentPeriodStart, monthsElapsed);
+  if (cycleStart > now && monthsElapsed > 0) {
+    cycleStart = addUtcMonthsClamped(subscription.currentPeriodStart, monthsElapsed - 1);
+  }
+  return cycleStart < subscription.currentPeriodStart ? subscription.currentPeriodStart : cycleStart;
+}
+
+const counters: Record<LimitKey, (workspaceId: string, aiPeriodStart?: Date) => Promise<number>> = {
+  aiReplies: (workspaceId, aiPeriodStart = monthStart()) =>
+    prisma.aiInteraction.count({ where: { workspaceId, createdAt: { gte: aiPeriodStart } } }),
   agents: (workspaceId) => prisma.aIAgent.count({ where: { workspaceId } }),
   chatbots: (workspaceId) => prisma.chatbot.count({ where: { workspaceId } }),
   seats: (workspaceId) => prisma.user.count({ where: { workspaceId, isActive: true } }),
   knowledgeSources: (workspaceId) => prisma.knowledgeSource.count({ where: { workspaceId } }),
 };
 
-export async function loadUsage(workspaceId: string) {
+export async function loadUsage(workspaceId: string, aiPeriodStart?: Date) {
   const keys = Object.keys(counters) as LimitKey[];
+  const since =
+    aiPeriodStart ?? usagePeriodStart(await prisma.subscription.findUnique({ where: { workspaceId } }));
   const values: number[] = [];
-  // Sequential: cheap counts, and kind to the PGlite test database.
-  for (const key of keys) values.push(await counters[key](workspaceId));
+  // Sequential: cheap counts, and kind to the test database.
+  for (const key of keys) {
+    values.push(await counters[key](workspaceId, key === "aiReplies" ? since : undefined));
+  }
   return Object.fromEntries(keys.map((key, index) => [key, values[index]])) as Record<LimitKey, number>;
 }
 
 /**
  * Whether one more of `key` fits the workspace's plan (Module 3 FE-1). Workspaces that
- * predate billing are not limited.
+ * predate billing are not limited. Over-limit existing items remain usable; only new
+ * additions are blocked.
  */
 export async function checkLimit(workspaceId: string, key: LimitKey, adding = 1) {
-  const { effective } = await loadPlan(workspaceId);
+  const { subscription, effective } = await loadPlan(workspaceId);
 
   if (!effective.limited || !effective.plan) {
     return { allowed: true as const, limit: null, used: null, plan: effective.plan };
@@ -137,7 +188,8 @@ export async function checkLimit(workspaceId: string, key: LimitKey, adding = 1)
     return { allowed: true as const, limit: null, used: null, plan: effective.plan };
   }
 
-  const used = await counters[key](workspaceId);
+  const since = key === "aiReplies" ? usagePeriodStart(subscription) : undefined;
+  const used = await counters[key](workspaceId, since);
   return { allowed: used + adding <= limit, limit, used, plan: effective.plan };
 }
 
@@ -280,7 +332,7 @@ export async function changePlan(input: { workspaceId: string; plan: PlanKey; in
   }
 
   if (direction === "downgrade") {
-    const usage = await loadUsage(input.workspaceId);
+    const usage = await loadUsage(input.workspaceId, usagePeriodStart(subscription));
     const blockers = downgradeBlockers(usage, input.plan);
     if (blockers.length > 0) {
       throw new BillingError(`Too much in use for ${PLAN_BY_KEY.get(input.plan)!.name}: ${blockers.map((item) => `${item.label} ${item.used}/${item.limit}`).join(", ")}. Remove some first.`, 409);

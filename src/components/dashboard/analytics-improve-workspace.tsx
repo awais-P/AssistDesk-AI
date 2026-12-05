@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { formatAgentRuntimeLabel } from "@/src/lib/agent-config";
 import { AnalyticsNav } from "@/src/components/dashboard/analytics-nav";
 import {
   AnsweredBadge,
@@ -89,6 +90,9 @@ export function AnalyticsImproveWorkspace({ data, canTrain }: AnalyticsImproveWo
   const [openGaps, setOpenGaps] = useState(data.gapStats.open);
   const [reviewed, setReviewed] = useState(data.gapStats.reviewed);
   const [answeredFeedback, setAnsweredFeedback] = useState<Set<string>>(() => new Set());
+  const [reviewedFeedbackIds, setReviewedFeedbackIds] = useState<Set<string>>(
+    () => new Set(data.negativeFeedback.filter((item) => item.reviewedAt).map((item) => item.id)),
+  );
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
   const [teach, setTeach] = useState<TeachTarget | null>(null);
@@ -102,6 +106,9 @@ export function AnalyticsImproveWorkspace({ data, canTrain }: AnalyticsImproveWo
     setOpenGaps(data.gapStats.open);
     setReviewed(data.gapStats.reviewed);
     setAnsweredFeedback(new Set());
+    setReviewedFeedbackIds(
+      new Set(data.negativeFeedback.filter((item) => item.reviewedAt).map((item) => item.id)),
+    );
     setItemErrors({});
   }
 
@@ -186,9 +193,33 @@ export function AnalyticsImproveWorkspace({ data, canTrain }: AnalyticsImproveWo
       key: item.id,
       question: item.question ?? "",
       otherWordings: [],
-      interactionIds: [],
+      interactionIds: item.interactionId ? [item.interactionId] : [],
       kind: "feedback",
     });
+  }
+
+  async function handleToggleFeedbackReview(item: Feedback) {
+    if (!item.interactionId) {
+      return;
+    }
+
+    const nextReviewed = !reviewedFeedbackIds.has(item.id);
+    setBusyKey(`feedback:${item.id}`);
+    setItemError(item.id, null);
+
+    try {
+      await markReviewed([item.interactionId], nextReviewed);
+      setReviewedFeedbackIds((current) => {
+        const next = new Set(current);
+        if (nextReviewed) next.add(item.id);
+        else next.delete(item.id);
+        return next;
+      });
+    } catch (error) {
+      setItemError(item.id, error instanceof Error ? error.message : "Could not update review status.");
+    } finally {
+      setBusyKey(null);
+    }
   }
 
   function handleSaved(target: TeachTarget, reviewError: string | null) {
@@ -200,6 +231,9 @@ export function AnalyticsImproveWorkspace({ data, canTrain }: AnalyticsImproveWo
       if (reviewError) setItemError(target.key, `Answer saved, but the question could not be marked as handled: ${reviewError}`);
     } else {
       setAnsweredFeedback((current) => new Set(current).add(target.key));
+      if (!reviewError && target.interactionIds.length > 0) {
+        setReviewedFeedbackIds((current) => new Set(current).add(target.key));
+      }
     }
 
     setToast({
@@ -346,7 +380,11 @@ export function AnalyticsImproveWorkspace({ data, canTrain }: AnalyticsImproveWo
                   timeZone={timeZone}
                   canTrain={canTrain}
                   answered={answeredFeedback.has(item.id)}
+                  reviewed={reviewedFeedbackIds.has(item.id)}
+                  busy={busyKey === `feedback:${item.id}`}
+                  error={itemErrors[item.id] ?? null}
                   onTeach={() => openTeachForFeedback(item)}
+                  onToggleReview={() => void handleToggleFeedbackReview(item)}
                 />
               ))}
             </ul>
@@ -480,13 +518,21 @@ function FeedbackCard({
   timeZone,
   canTrain,
   answered,
+  reviewed,
+  busy,
+  error,
   onTeach,
+  onToggleReview,
 }: {
   item: Feedback;
   timeZone: string;
   canTrain: boolean;
   answered: boolean;
+  reviewed: boolean;
+  busy: boolean;
+  error: string | null;
   onTeach: () => void;
+  onToggleReview: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const long = item.answer.length > 220 || item.answer.split("\n").length > 3;
@@ -498,10 +544,20 @@ function FeedbackCard({
           {channelLabel(item.channel)}
         </span>
         {item.agent ? <span>{item.agent}</span> : null}
+        {item.model ? <span>{formatAgentRuntimeLabel(item.model)}</span> : null}
         <span>{formatDateTime(item.createdAt, timeZone)}</span>
         {item.grounded !== null ? (
           <span>{item.grounded ? "Answered from knowledge" : "Not from knowledge"}</span>
         ) : null}
+        <span
+          className={`inline-flex rounded-full border px-2 py-0.5 ${
+            reviewed
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-200"
+          }`}
+        >
+          {reviewed ? "Reviewed" : "Flagged for review"}
+        </span>
       </div>
 
       <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Customer asked</p>
@@ -529,6 +585,12 @@ function FeedbackCard({
         </blockquote>
       ) : null}
 
+      {error ? (
+        <p role="alert" className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+          {error}
+        </p>
+      ) : null}
+
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/10 pt-4 text-sm">
         {item.sessionId ? (
           <>
@@ -541,13 +603,25 @@ function FeedbackCard({
           </>
         ) : null}
         {canTrain ? (
-          answered ? (
-            <span className="text-emerald-200">Answer added to knowledge base</span>
-          ) : (
-            <button type="button" onClick={onTeach} className="ml-auto font-medium text-white transition hover:text-slate-300">
-              Add correct answer to knowledge base
-            </button>
-          )
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            {item.interactionId ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onToggleReview}
+                className="text-slate-300 transition hover:text-white disabled:opacity-60"
+              >
+                {busy ? "Saving..." : reviewed ? "Reopen review" : "Mark reviewed"}
+              </button>
+            ) : null}
+            {answered ? (
+              <span className="text-emerald-200">Answer added to knowledge base</span>
+            ) : (
+              <button type="button" onClick={onTeach} className="font-medium text-white transition hover:text-slate-300">
+                Add correct answer to knowledge base
+              </button>
+            )}
+          </div>
         ) : null}
       </div>
     </li>

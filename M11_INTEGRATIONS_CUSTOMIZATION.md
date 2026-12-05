@@ -136,11 +136,11 @@ HubSpot and Shopify are replaced in IT-24 by an in-memory fake behind `fetch`; t
 ## 10. Limitations and future work
 
 - **Connectors:** HubSpot and Shopify only (no Salesforce, Zendesk or WooCommerce yet); other systems use the API and webhooks. The connectors were tested against a fake of each vendor API, not a live HubSpot portal or Shopify store.
-- **HubSpot sync** is one-way (AssistDesk → HubSpot) and runs in the server process. A failed automatic sync is retried by "Sync now", not on a schedule.
+- **HubSpot sync** is one-way (AssistDesk → HubSpot) with immediate async dispatch, automatic periodic retries (`retryPendingHubSpotSyncs` in background jobs), and manual "Sync now". Two-way HubSpot → AssistDesk sync remains open.
 - **Public API gaps:** no endpoints for updating or closing tickets, knowledge-base content, or webhook management (the dashboard does these).
 - **Permission scope:** custom roles change only the eleven listed permissions (nine from M11, `billing.manage` from M3 and `refunds.approve` from M2); other pages follow the base level.
-- **Audit retention:** the log is kept forever; there is no retention setting.
-- **PGlite test database:** it mixes up parallel queries after a constraint error (OPS-10). The roles API checks names first and reads sequentially for that reason; real PostgreSQL is unaffected.
+- **Audit retention:** configurable per workspace (`Keep forever`, 30, 90, 180, or 365 days in Settings) and purged automatically by `purgeExpiredAuditLogs()` in background jobs (`AuditLog_no_update` continues to block row edits).
+- **PostgreSQL test runner:** integration and E2E suites run directly against local PostgreSQL (`OPS-10`); roles API still retains sequential uniqueness checks.
 
 ## 11. File map
 

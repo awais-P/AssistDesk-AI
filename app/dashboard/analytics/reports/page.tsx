@@ -1,8 +1,8 @@
+import { can } from "@/src/lib/permissions";
 import { redirect } from "next/navigation";
 import { AnalyticsReportsWorkspace } from "@/src/components/dashboard/analytics-reports-workspace";
 import { loadAnalyticsReports, parseAnalyticsRange, workspaceTimeZone } from "@/src/lib/analytics";
 import { getCurrentSession } from "@/src/lib/auth";
-import { hasRole } from "@/src/lib/rbac";
 
 type AnalyticsReportsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -35,5 +35,5 @@ export default async function AnalyticsReportsPage({ searchParams }: AnalyticsRe
   const range = parseAnalyticsRange(toSearchParams(params), timeZone);
   const data = await loadAnalyticsReports(workspaceId, range);
 
-  return <AnalyticsReportsWorkspace data={data} canExport={hasRole(session.user.role, "MANAGER")} />;
+  return <AnalyticsReportsWorkspace data={data} canExport={can(session.user, "data.export")} />;
 }

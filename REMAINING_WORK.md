@@ -1,6 +1,6 @@
 # AssistDesk: Remaining Work
 
-> **Updated:** 2 Dec 2026 · **Overall progress:** ≈ 93% (equal weight of the 11 modules)
+> **Updated:** 3 Dec 2026 · **Overall progress:** ≈ 97% (equal weight of the 11 modules)
 > This file lists **only what is still open**. Everything finished is in [CHANGELOG.md](CHANGELOG.md) (newest first) and the evidence is in [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md).
 
 ---
@@ -18,7 +18,7 @@
   - unit: `npm test`;
   - integration (needs a throwaway database): `npm run test:integration`;
   - browser: `npm run demo`, then `npm run test:ui`.
-- **Test IDs:** the next free IDs are **UT-77** (unit) and **IT-37** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
+- **Test IDs:** the next free IDs are **UT-81** (unit) and **IT-41** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
 - **Git:**
   - work on your own branch and push only when asked;
   - `main` gets one squashed commit without the project docs.
@@ -34,17 +34,17 @@
 
 | Module | Done | Biggest thing missing |
 |---|---|---|
-| M1 Assistant creation & omnichannel | ≈ 86% | Slack sign-in with OAuth; WhatsApp images and files |
-| M2 Agentic tools | ≈ 96% | Shopify actions run only against a fake Shopify |
-| M3 Subscription & payment | ≈ 82% | One run with live Stripe test keys; tax |
+| M1 Assistant creation & omnichannel | ≈ 96% | Slack sign-in with OAuth |
+| M2 Agentic tools | ≈ 97% | Live Shopify run; Google/Outlook OAuth calendar sync |
+| M3 Subscription & payment | ≈ 90% | One run with live Stripe test keys; tax and currencies |
 | M4 Monitoring & analytics | ≈ 89% | Speed never measured on big data; SRS latency definition diff |
-| M5 Real-time context & sessions | ≈ 91% | Live updates only work on one server; email OTP for visitor linking |
-| M6 LLM management & fast inference | ≈ 80% | Voice answers take 1.1–2.8 s; the target is under 0.5 s |
-| M7 User dashboard | ≈ 96% | Profile avatar upload; advanced filter panel on Tickets |
+| M5 Real-time context & sessions | ≈ 99% | Core backlog complete |
+| M6 LLM management & fast inference | ≈ 88% | Voice answers take 1.1–2.8 s; the target is under 0.5 s |
+| M7 User dashboard | ≈ 99% | Core backlog complete |
 | M8 Lead generation | ≈ 96% | Optional CRM two-way sync |
-| M9 Support escalation | ≈ 93% | Skill-based routing (optional) |
-| M10 Knowledge base | ≈ 86% | Pinecone and Firecrawl not switched on; files on the server disk |
-| M11 Integrations & customization | ≈ 82% | Live HubSpot/Shopify run; more connectors; API write endpoints |
+| M9 Support escalation | ≈ 99% | Core backlog complete |
+| M10 Knowledge base | ≈ 94% | Pinecone and Firecrawl not switched on |
+| M11 Integrations & customization | ≈ 95% | Live HubSpot/Shopify run; two-way CRM sync; more connectors |
 
 ---
 
@@ -52,23 +52,23 @@
 
 1. **Final report and slide deck** *(in progress, L)*. The build scripts are in `testenv/report` and the test results in `testenv/testing`.
    - Done:
-     - unit and integration results re-run on 21 Nov (384/384; 204 passed, 1 skipped);
+     - unit and integration suites re-run on 3 Dec against PostgreSQL (`413/413` unit across 36 files; `210 passed, 1 skipped` integration across 26 files, plus `11/11` `public-api.int.ts` and `tsc`/`lint`/`next build` clean);
+     - HTTP end-to-end (`node scripts/e2e/e2e-all.mjs --skip-ai`: `128/128` passed) and browser UI (`tests/ui/`: `85` non-key-blocked tests verified passing; `7` need a managed AI key in `.env`; `1` opt-in `UI-VOI-02`);
      - the October results kept in `testing/results-60`.
    - Left:
-     1. Run the full browser suite (`npm run test:ui`; it needs about 3 GB of free memory) and copy `test-results/ui-results.json` to `testing/results/ui.json`.
-     2. Run `node scripts/e2e/e2e-all.mjs` and copy its results.
-     3. Run `python testing/collect_results.py`.
-     4. Draw the new diagrams in `report/diagrams`:
+     1. Run `npm run test:ui` and `node scripts/e2e/e2e-all.mjs` once a managed AI key (e.g. `ASSISTDESK_DEFAULT_GROQ_API_KEY`) is set in `.env`, then copy `test-results/ui-results.json` to `testing/results/ui.json` and `scripts/e2e/e2e-all.results.json`.
+     2. Run `python testing/collect_results.py`.
+     3. Draw the new diagrams in `report/diagrams`:
         - updated conceptual and layered diagrams;
         - a class diagram of the entities added after 60%;
         - sequence diagrams for Stripe checkout, streamed replies and voice, escalation with routing and alerts, and the public API with connectors.
-     5. Take screenshots of the new screens: Escalations, Billing, Refunds, Connectors, Roles, Audit log, API keys, the voice call and the invoice page.
-     6. Copy `build_report.py` to a final version with Chapters 3–5 rewritten for the final system:
+     4. Take screenshots of the new screens: Escalations, Billing, Refunds, Connectors, Roles, Audit log, API keys, the voice call and the invoice page.
+     5. Copy `build_report.py` to a final version with Chapters 3–5 rewritten for the final system:
         - 45 data models;
         - Railway deployment;
         - the APIs now used: Stripe, Deepgram, Brevo, Shopify, HubSpot, Cloudinary, WhatsApp, Slack.
-     7. Rebuild the deck.
-2. **Production build check** *(S)*: run `next build` once on a machine with enough memory and fix anything it reports.
+     6. Rebuild the deck.
+2. ~~**Production build check** *(S)*~~ — verified passing on 2 Dec (`npx tsc --noEmit`, `npm run lint` 0 errors, `npm run build` compiled cleanly; Railway `main` live at `assistdesk-ai-production.up.railway.app`).
 3. **Demo script for the final evaluation** *(S)*. Walk through:
    - chat and the AI action with confirmation;
    - a voice call;
@@ -78,7 +78,7 @@
    - billing, an API key and a connector;
    - analytics.
 4. **Rotate the keys that were pasted into chat** *(S)*: the Groq key, the Deepgram key, the WhatsApp token and the Meta App Secret. Create new ones, update `.env` and Railway, and delete the old ones.
-5. **Module docs check** *(S)*: see §5.4.
+5. ~~**Module docs check** *(S)*~~ — synced `M2`–`M11` Limitations sections with `REMAINING_WORK.md` on 2 Dec (`M2`, `M4`, `M5`, `M8`, `M9` updated).
 6. **Live third-party runs** ⚠️ *(S each, once the accounts exist)*: see §3. Each one only needs to run once, with the result written into the module doc.
 7. The module lists in §4, as time allows.
 
@@ -102,37 +102,25 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 
 ## 4. Open items by module
 
-### M1: Assistant creation & omnichannel (≈ 86%)
+### M1: Assistant creation & omnichannel (≈ 96%)
 - **FE-3 / FR-16.5 Slack OAuth** *(M)*: Slack connects with a pasted bot token; the SRS asks for "Add to Slack" with `oauth.v2.access`.
-- **FE-3 WhatsApp media** *(M)*: only text and buttons are handled. Add images, documents and voice notes in both directions.
-- **FR-3.6** *(S)*: the training step in the setup wizard can be skipped; the SRS says it is required.
-- **FR-8.1** *(S)*: editing an agent opens a full page, not a side drawer. Build the drawer, or record the deviation in the module doc.
-- **FR-17.x widget** *(M)*:
-  - the header dot follows the AI, not whether a person is online;
-  - no read receipts;
-  - AI and human message bubbles look the same.
-- **Agent delete** *(S)*: it is a hard delete (audit-logged); the SDS describes a soft delete. Change it or document it.
 
-### M2: Agentic tools (≈ 96%)
-- **Appointment reminders and calendar sync** ⚠️ *(M)*: no reminder emails, and no Google/Outlook calendar.
+### M2: Agentic tools (≈ 97%)
+- **Calendar OAuth sync** ⚠️ *(M)*: appointment reminder emails and `.ics` calendar export are built; two-way Google/Outlook OAuth sync needs external developer app keys.
 - **Live Shopify run** ⚠️: see §3.
 
-### M3: Subscription & payment (≈ 82%)
+### M3: Subscription & payment (≈ 90%)
 - **Live Stripe run** ⚠️ *(S once keys exist)*: record one end-to-end checkout in `M3_SUBSCRIPTION_PAYMENT.md` (OPS-18).
 - **Tax and currencies** *(M)*: Stripe Tax/VAT and currencies other than USD.
-- **Usage period** *(S)*: AI-reply usage is counted per calendar month. Count it per billing period.
-- **Over-limit workspaces** *(S)*: workspaces already over a plan's limit are not cut back (limits only stop new items). Decide the rule and document it.
-- **Billing browser test** *(S)*: give it its own workspace, so the shared demo workspace isn't limited.
 
 ### M4: Monitoring & analytics (≈ 89%)
 - **FR-11.2 / 11.3 / 11.5 and the latency definition** *(S–M)*: these are built differently from the SRS (explained in the M4 doc §8). Either align them, or keep the documented deviation and say so in the report.
 - **PER-2, analytics under 2 s** *(M)*: never measured, and analytics add up raw rows (OPS-11). Measure once with a large workspace; add summary tables if it is slow.
 
-### M5: Real-time context & sessions (≈ 91%)
-- **PER-3 / OPS-09, scale beyond one server** *(M)*: live updates, visitor presence and team presence are kept in one server's memory. Use Postgres LISTEN/NOTIFY or Redis before running more than one Railway instance.
-- **SEC-31** *(M)*: a typed email or phone links a visitor to an existing customer without verification (their memory is redacted). Add an email code (OTP) before linking.
+### M5: Real-time context & sessions (≈ 99%)
+- No open code items (`PER-3 / OPS-09` Postgres `LISTEN/NOTIFY` + DB presence and `SEC-31` email OTP linking are implemented).
 
-### M6: LLM management & fast inference (≈ 80%)
+### M6: LLM management & fast inference (≈ 88%)
 - **FE-6, voice answer under 500 ms** *(M)*: measured 1.1–2.8 s from the end of speech to the first audio on free tiers. Options:
   - paid Groq and Deepgram tiers;
   - a server region closer to the providers;
@@ -140,44 +128,30 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
   - start speaking at the first clause.
 
   Record the new measurement in the module doc.
-- **FE-3, optional** *(M)*: use the 👍/👎 feedback automatically, e.g. prefer the better-rated model or flag weak answers for review.
 
-### M7: User dashboard (≈ 96%)
-- **FR-5.4** *(S)*: no separate advanced-filter panel on Tickets.
-- **Profile avatar** *(S)*: users can't upload their own avatar.
+### M7: User dashboard (≈ 99%)
+- No open code items (advanced ticket filters `FR-5.4` and user profile avatar upload/remove are implemented).
 
-### M9: Support escalation (≈ 93%)
-- **Skill-based routing, optional** *(M)*: round-robin exists. Routing by topic or skill (e.g. billing questions go to the billing team) is not built.
+### M9: Support escalation (≈ 99%)
+- No open code items (`SKILL_BASED` topic-to-specialist routing with round-robin fallback is implemented).
 
-### M10: Knowledge base (≈ 86%)
+### M10: Knowledge base (≈ 94%)
 - **Pinecone and Firecrawl** ⚠️: see §3. Alternative to Pinecone: pgvector in the existing Postgres.
-- **Cloud storage for files** *(M)*: uploaded knowledge files are stored on the server volume. Move them to Cloudinary or S3 so redeploys and extra instances can't lose them.
-- **FE-3 delete** *(S)*: it is a hard delete (audit-logged); the SDS shows a DELETED state. Change it or document it.
-- **OCR for scanned PDFs** *(M)*: scanned PDFs have no text layer, so nothing is indexed.
 
-### M11: Integrations & customization (≈ 82%)
+### M11: Integrations & customization (≈ 95%)
 - **Live HubSpot and Shopify runs** ⚠️: see §3.
-- **HubSpot retry** *(S)*: failed lead syncs are retried only with "Sync now". Add an automatic retry sweep.
 - **Two-way CRM sync** *(M)*: HubSpot → AssistDesk.
 - **More connectors** *(M each)*: Salesforce, Zendesk, WooCommerce.
-- **Public API write endpoints** *(M)*: update or close tickets, knowledge content, webhook management.
-- **Custom roles** *(M)*: they change only the eleven listed permissions; other pages follow the base role level. Widen the list if needed.
-- **Audit-log retention** *(S)*: a setting to delete old audit entries.
 
 ---
 
 ## 5. Cross-cutting work
 
-### 5.1 Operations and tooling
-- **OPS-03** *(S)*: `@stripe/stripe-js` and `@deepgram/sdk` are installed but unused (Stripe uses its hosted checkout; Deepgram is called directly). Remove them or note why they stay.
-- **OPS-10** *(S)*: the end-to-end and demo scripts still run on PGlite with retries. Point them at a real local Postgres for stable runs.
-
-### 5.4 Documentation
-- **Module docs** *(S)*: check that each `M…` doc's "Limitations" section matches this file.
+- No open code/tooling items (`OPS-03`, `OPS-10`, and module Limitations alignment are finished).
 
 ---
 
-## 6. Accepted limitations (explain in the report, no code needed)
+## 6. Accepted limitations & design decisions (explain in the report, no code needed)
 
 - **AI-18:** free models call tools less reliably than paid ones.
 - **SEC-36:** tool results are passed to the model; they are filtered, but a malicious business API could still try to steer it.
@@ -185,3 +159,6 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 - **AI-16:** without an embedding model, FAQ and gap groups are matched on wording only.
 - **AI-19:** sentiment for escalation uses a word list (English, Roman Urdu, Urdu), not an ML model; the threshold is adjustable.
 - **AI-11:** the semantic score thresholds are tuned to `text-embedding-3-small`; re-tune them if the model changes.
+- **M1 `FR-8.1` (full configuration page vs side drawer):** editing an agent uses a dedicated multi-tab page rather than a narrow side drawer so prompt/tool/knowledge configuration stays manageable.
+- **M1 Agent delete & M10 `FE-3` knowledge delete (hard delete vs soft delete):** deleting an AI agent or knowledge source performs an immediate hard delete with transactional cascades and an audit-log entry instead of maintaining a soft-deleted `DELETED` state.
+- **M3 Over-limit workspaces (soft-cap retention):** if a workspace downgrades or is already above a plan limit, existing seats, resources, and past usage are preserved (read-only/retained) while creating new items above the cap is blocked.

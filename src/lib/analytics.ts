@@ -736,7 +736,15 @@ export async function loadImprovementAreas(workspaceId: string, range: Analytics
   const negativeInteractions = negative.length
     ? await prisma.aiInteraction.findMany({
         where: { messageId: { in: negative.map((item) => item.message.id) } },
-        select: { messageId: true, question: true, grounded: true, agentId: true },
+        select: {
+          id: true,
+          messageId: true,
+          question: true,
+          grounded: true,
+          agentId: true,
+          model: true,
+          reviewedAt: true,
+        },
       })
     : [];
   const questionByMessage = new Map(negativeInteractions.map((item) => [item.messageId, item]));
@@ -785,11 +793,14 @@ export async function loadImprovementAreas(workspaceId: string, range: Analytics
       const interaction = questionByMessage.get(item.message.id);
       return {
         id: item.id,
+        interactionId: interaction?.id ?? null,
         sessionId: item.sessionId,
         channel: item.message.session.channel,
         question: interaction?.question ?? null,
         answer: item.message.content.slice(0, 600),
         grounded: interaction?.grounded ?? null,
+        model: interaction?.model ?? null,
+        reviewedAt: interaction?.reviewedAt?.toISOString() ?? null,
         agent: agents.find((agent) => agent.id === interaction?.agentId)?.name ?? null,
         comment: item.comment,
         createdAt: item.createdAt.toISOString(),

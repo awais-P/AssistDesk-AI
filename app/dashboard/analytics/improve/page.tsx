@@ -1,8 +1,8 @@
+import { can } from "@/src/lib/permissions";
 import { redirect } from "next/navigation";
 import { AnalyticsImproveWorkspace } from "@/src/components/dashboard/analytics-improve-workspace";
 import { loadImprovementAreas, parseAnalyticsRange, workspaceTimeZone } from "@/src/lib/analytics";
 import { getCurrentSession } from "@/src/lib/auth";
-import { hasRole } from "@/src/lib/rbac";
 
 type AnalyticsImprovePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -36,5 +36,5 @@ export default async function AnalyticsImprovePage({ searchParams }: AnalyticsIm
   // The loader already returns the workspace's AI agents (id, name) for the knowledge-base modal.
   const data = await loadImprovementAreas(workspaceId, range);
 
-  return <AnalyticsImproveWorkspace data={data} canTrain={hasRole(session.user.role, "MANAGER")} />;
+  return <AnalyticsImproveWorkspace data={data} canTrain={can(session.user, "analytics.view")} />;
 }

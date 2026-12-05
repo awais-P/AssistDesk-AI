@@ -410,6 +410,7 @@ const eventLabels: Record<string, string> = {
   AI_RESUMED: "AI resumed",
   AI_LIMIT_REACHED: "AI reply limit reached",
   AI_FALLBACK_REPLY: "AI fallback reply",
+  WEAK_REPLY_FLAGGED: "Weak AI reply flagged",
   VOICE_CALL_STARTED: "Voice call started",
   ESCALATION_ROUTED: "Assigned by round-robin",
   ESCALATION_SLA_BREACHED: "Response time missed",
@@ -431,6 +432,7 @@ function eventDotClass(type: string) {
     case "RATE_LIMITED":
     case "AI_LIMIT_REACHED":
     case "AI_FALLBACK_REPLY":
+    case "WEAK_REPLY_FLAGGED":
       return "bg-amber-400";
     case "CONTEXT_CARRIED":
     case "CHANNEL_LINKED":
@@ -824,6 +826,18 @@ function MessageAttachments({
               loading="lazy"
             />
           </a>
+        ) : attachment.mimeType.startsWith("audio/") ? (
+          <div
+            key={`${attachment.url}-${index}`}
+            className={`flex max-w-full flex-col gap-1 rounded-lg border px-3 py-2 text-xs ${
+              inverted
+                ? "border-black/10 bg-black/5 text-[#050505]"
+                : "border-white/10 bg-white/5 text-slate-200"
+            }`}
+          >
+            <span className="truncate font-medium">{attachment.name}</span>
+            <audio controls preload="metadata" src={attachment.url} className="h-8 max-w-[260px]" />
+          </div>
         ) : (
           <a
             key={`${attachment.url}-${index}`}
@@ -2809,6 +2823,13 @@ export function ChatsWorkspace({
                             }`}
                           >
                             {time}
+                            {!fromCustomer &&
+                            !fromAi &&
+                            selectedSession.visitorReadAt &&
+                            new Date(selectedSession.visitorReadAt).getTime() >=
+                              new Date(message.createdAt).getTime()
+                              ? " · Seen"
+                              : ""}
                           </p>
                         ) : null}
                       </div>
@@ -2872,7 +2893,13 @@ export function ChatsWorkspace({
                               key={attachment.url}
                               className="inline-flex max-w-[16rem] items-center gap-2 rounded-lg border border-white/10 bg-[#111111] py-1 pl-2.5 pr-1 text-xs text-slate-200"
                             >
-                              <span aria-hidden="true">{attachment.mimeType.startsWith("image/") ? "🖼️" : "📎"}</span>
+                              <span aria-hidden="true">
+                                {attachment.mimeType.startsWith("image/")
+                                  ? "🖼️"
+                                  : attachment.mimeType.startsWith("audio/")
+                                    ? "🎙️"
+                                    : "📎"}
+                              </span>
                               <span className="truncate">{attachment.name}</span>
                               <span className="shrink-0 text-slate-500">{formatAttachmentSize(attachment.size)}</span>
                               <button
@@ -2893,7 +2920,7 @@ export function ChatsWorkspace({
                             ref={replyFileRef}
                             type="file"
                             className="hidden"
-                            accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,.docx"
+                            accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,.docx,.mp3,.ogg,.wav,.m4a,.webm,audio/*"
                             onChange={(event) => void attachReplyFile(event.target.files?.[0])}
                           />
                           <button

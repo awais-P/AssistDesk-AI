@@ -1,7 +1,7 @@
+import { can } from "@/src/lib/permissions";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole } from "@/src/lib/rbac";
 import { KnowledgeSourceDetailWorkspace } from "@/src/components/dashboard/knowledge-source-detail-workspace";
 
 const CHUNKS_PER_PAGE = 20;
@@ -94,7 +94,7 @@ export default async function KnowledgeSourceDetailPage({
 
   return (
     <KnowledgeSourceDetailWorkspace
-      canManage={hasRole(session.user.role, "MANAGER")}
+      canManage={can(session.user, "knowledge.manage")}
       source={{
         ...source,
         createdAt: source.createdAt.toISOString(),

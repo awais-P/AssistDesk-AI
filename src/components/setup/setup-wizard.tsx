@@ -414,31 +414,32 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
     setDomainInput("");
   }
 
-  async function handleKnowledgeContinue(skip: boolean) {
+  async function handleKnowledgeContinue() {
     setError("");
     setFeedback("");
 
-    if (skip) {
-      setCurrentStep(3);
+    const urlsToSave =
+      knowledgeMode === "URL"
+        ? urlEntries.length > 0
+          ? urlEntries
+          : urlInput.trim()
+            ? [urlInput.trim()]
+            : []
+        : [];
+    const trimmedText = knowledgeMode === "TEXT" ? knowledgeText.trim() : "";
+
+    // FR-3.6: onboarding requires at least one knowledge source before continuing.
+    if (urlsToSave.length === 0 && !trimmedText && savedKnowledgeCount === 0) {
+      setError(
+        "Add at least one website URL or manual knowledge text to train your AI agent before continuing.",
+      );
       return;
     }
 
     setIsSaving(true);
 
     try {
-      if (knowledgeMode === "URL") {
-        const urlsToSave =
-          urlEntries.length > 0
-            ? urlEntries
-            : urlInput.trim()
-              ? [urlInput.trim()]
-              : [];
-
-        if (urlsToSave.length === 0) {
-          setCurrentStep(3);
-          setIsSaving(false);
-          return;
-        }
+      if (knowledgeMode === "URL" && urlsToSave.length > 0) {
 
         for (const url of urlsToSave) {
           const response = await fetch("/api/knowledge-sources", {
@@ -946,16 +947,6 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
                   Back
                 </button>
               ) : null}
-
-              {currentStep === 2 ? (
-                <button
-                  type="button"
-                  onClick={() => handleKnowledgeContinue(true)}
-                  className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm font-semibold text-slate-300 transition hover:bg-[#191919]"
-                >
-                  Skip for now
-                </button>
-              ) : null}
             </div>
 
             {currentStep === 0 ? (
@@ -984,7 +975,7 @@ export function SetupWizard({ user, initialState }: SetupWizardProps) {
               <button
                 type="button"
                 disabled={isSaving}
-                onClick={() => handleKnowledgeContinue(false)}
+                onClick={handleKnowledgeContinue}
                 className="inline-flex items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#050505] transition hover:bg-neutral-200 disabled:bg-neutral-400"
               >
                 {isSaving ? "Saving..." : "Continue"}

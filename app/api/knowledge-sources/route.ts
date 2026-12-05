@@ -250,6 +250,7 @@ export async function POST(request: Request) {
           mimeType: storedFile.mimeType,
           fileSize: storedFile.fileSize,
           storagePath: storedFile.storagePath,
+          storageUrl: storedFile.storageUrl,
         },
         include: {
           agent: true,

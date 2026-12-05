@@ -1,8 +1,8 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { notifyTeamOfLead } from "@/src/lib/leads";
 import { RATE_LIMITS, consumeRateLimit, tooManyRequests } from "@/src/lib/rate-limit";
-import { requireRole } from "@/src/lib/rbac";
 
 /** Sends a sample "new lead" notification to the configured email and Slack targets. */
 export async function POST() {
@@ -12,7 +12,7 @@ export async function POST() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;

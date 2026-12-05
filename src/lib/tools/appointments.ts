@@ -1,7 +1,9 @@
+import { sendAppointmentReminderEmail } from "../mailer";
 import { createNotification } from "../notifications";
 import { prisma } from "../prisma";
 import { safeTimeZone } from "../analytics-math";
 import {
+  clampReminderMinutes,
   clampSlotMinutes,
   computeFreeSlots,
   formatSlot,
@@ -9,12 +11,18 @@ import {
   parseAppointmentHours,
 } from "./appointments-math";
 
-/** Module 2 FE-1: appointment settings, availability and booking for a workspace. */
+/** Module 2 FE-1: appointment settings, availability, booking and reminder emails. */
 
 export async function loadAppointmentSettings(workspaceId: string) {
   const settings = await prisma.workspaceSetting.findUnique({
     where: { workspaceId },
-    select: { timezone: true, appointmentSlotMinutes: true, appointmentHours: true, appointmentDaysAhead: true },
+    select: {
+      timezone: true,
+      appointmentSlotMinutes: true,
+      appointmentHours: true,
+      appointmentDaysAhead: true,
+      appointmentReminderMinutes: true,
+    },
   });
 
   return {
@@ -22,6 +30,7 @@ export async function loadAppointmentSettings(workspaceId: string) {
     slotMinutes: clampSlotMinutes(settings?.appointmentSlotMinutes ?? 30),
     hours: parseAppointmentHours(settings?.appointmentHours ?? null),
     daysAhead: Math.min(60, Math.max(1, settings?.appointmentDaysAhead ?? 14)),
+    reminderMinutes: clampReminderMinutes(settings?.appointmentReminderMinutes ?? 60),
   };
 }
 
@@ -116,4 +125,90 @@ export async function bookAppointment(input: BookingInput) {
   }
 
   return { ...result, timeZone: settings.timeZone };
+}
+
+/**
+ * Background sweep (M2): sends reminder emails once for upcoming BOOKED appointments
+ * within each workspace's `appointmentReminderMinutes` lead window.
+ */
+export async function sendAppointmentReminders({
+  now = new Date(),
+  limit = 50,
+}: {
+  now?: Date;
+  limit?: number;
+} = {}) {
+  const upcoming = await prisma.appointment.findMany({
+    where: {
+      status: "BOOKED",
+      reminderSentAt: null,
+      email: { not: null },
+      startsAt: { gt: now, lte: new Date(now.getTime() + 24 * 60 * 60_000) },
+    },
+    take: limit,
+    orderBy: { startsAt: "asc" },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      topic: true,
+      startsAt: true,
+      durationMinutes: true,
+      workspace: {
+        select: {
+          name: true,
+          settings: { select: { timezone: true, appointmentReminderMinutes: true } },
+        },
+      },
+    },
+  });
+
+  let sentCount = 0;
+
+  for (const appt of upcoming) {
+    if (!appt.email) continue;
+
+    const leadMinutes = clampReminderMinutes(appt.workspace.settings?.appointmentReminderMinutes ?? 60);
+
+    if (leadMinutes <= 0) {
+      continue;
+    }
+
+    const msUntilStart = appt.startsAt.getTime() - now.getTime();
+
+    if (msUntilStart > leadMinutes * 60_000) {
+      continue;
+    }
+
+    // Atomic claim so parallel background workers never double-email.
+    const claimed = await prisma.appointment.updateMany({
+      where: { id: appt.id, status: "BOOKED", reminderSentAt: null },
+      data: { reminderSentAt: now },
+    });
+
+    if (claimed.count === 0) {
+      continue;
+    }
+
+    const timeZone = safeTimeZone(appt.workspace.settings?.timezone ?? "UTC");
+    const delivery = await sendAppointmentReminderEmail({
+      email: appt.email,
+      customerName: appt.name,
+      workspaceName: appt.workspace.name,
+      slotLabel: formatSlot(appt.startsAt, timeZone),
+      durationMinutes: appt.durationMinutes,
+      topic: appt.topic,
+    });
+
+    if (delivery.status === "SENT") {
+      sentCount += 1;
+    } else {
+      // Release claim if platform email failed or isn't configured yet.
+      await prisma.appointment
+        .updateMany({ where: { id: appt.id, reminderSentAt: now }, data: { reminderSentAt: null } })
+        .catch(() => undefined);
+    }
+  }
+
+  return sentCount;
 }

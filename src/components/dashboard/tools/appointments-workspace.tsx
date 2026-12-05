@@ -42,7 +42,7 @@ type Appointment = {
 };
 
 type Hours = { days: number[]; start: string; end: string };
-type Settings = { timeZone: string; slotMinutes: number; hours: Hours; daysAhead: number };
+type Settings = { timeZone: string; slotMinutes: number; hours: Hours; daysAhead: number; reminderMinutes?: number };
 type Slot = { startsAt: string; label: string };
 
 type ListResponse = {
@@ -97,12 +97,26 @@ function describeHours(settings: Settings) {
 
 function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit: boolean; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ days: settings.hours.days, start: settings.hours.start, end: settings.hours.end, slotMinutes: settings.slotMinutes, daysAhead: settings.daysAhead });
+  const [form, setForm] = useState({
+    days: settings.hours.days,
+    start: settings.hours.start,
+    end: settings.hours.end,
+    slotMinutes: settings.slotMinutes,
+    daysAhead: settings.daysAhead,
+    reminderMinutes: settings.reminderMinutes ?? 60,
+  });
   const [notice, setNotice] = useState<Notice>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    setForm({ days: settings.hours.days, start: settings.hours.start, end: settings.hours.end, slotMinutes: settings.slotMinutes, daysAhead: settings.daysAhead });
+    setForm({
+      days: settings.hours.days,
+      start: settings.hours.start,
+      end: settings.hours.end,
+      slotMinutes: settings.slotMinutes,
+      daysAhead: settings.daysAhead,
+      reminderMinutes: settings.reminderMinutes ?? 60,
+    });
   }, [settings]);
 
   async function save() {
@@ -147,6 +161,16 @@ function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit
           <div className="flex justify-between gap-3">
             <dt className="text-slate-500">Bookable</dt>
             <dd className="text-white">up to {settings.daysAhead} days ahead</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-slate-500">Email reminder</dt>
+            <dd className="text-white">
+              {(settings.reminderMinutes ?? 60) === 0
+                ? "Off"
+                : settings.reminderMinutes === 1440
+                  ? "24 hours before"
+                  : `${settings.reminderMinutes ?? 60} min before`}
+            </dd>
           </div>
           {!canEdit ? <p className="pt-1 text-xs text-slate-500">Admins can change these hours. The time zone is set in Settings.</p> : null}
         </dl>
@@ -202,6 +226,19 @@ function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit
                 Days ahead
               </label>
               <input id="hours-ahead" type="number" min={1} max={60} value={form.daysAhead} onChange={(event) => setForm({ ...form, daysAhead: Number(event.target.value) })} className={inputClass} />
+            </div>
+            <div className="col-span-2">
+              <label htmlFor="hours-reminder" className="mb-1 block text-xs font-medium text-slate-400">
+                Email reminder before slot
+              </label>
+              <select id="hours-reminder" value={form.reminderMinutes} onChange={(event) => setForm({ ...form, reminderMinutes: Number(event.target.value) })} className={inputClass}>
+                <option value={0}>Disabled</option>
+                <option value={15}>15 minutes before</option>
+                <option value={30}>30 minutes before</option>
+                <option value={60}>1 hour before</option>
+                <option value={120}>2 hours before</option>
+                <option value={1440}>24 hours before</option>
+              </select>
             </div>
           </div>
           <div className="flex justify-end gap-2">
@@ -425,6 +462,9 @@ function AppointmentRow({ appointment, timeZone, onChanged }: { appointment: App
           <button type="button" onClick={() => setNotesOpen((value) => !value)} className={secondaryButtonClass}>
             {appointment.notes ? "Edit notes" : "Add notes"}
           </button>
+          <a href={`/api/appointments/${appointment.id}?format=ics`} className={secondaryButtonClass}>
+            Add to calendar (.ics)
+          </a>
           {appointment.status === "BOOKED" ? (
             <button
               type="button"

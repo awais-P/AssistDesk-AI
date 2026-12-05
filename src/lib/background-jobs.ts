@@ -1,7 +1,10 @@
+import { purgeExpiredAuditLogs } from "./audit";
+import { retryPendingHubSpotSyncs } from "./connectors";
 import { recoverStaleKnowledgeJobs } from "./knowledge-indexing";
 import { consumeRateLimit } from "./rate-limit";
 import { expireIdleSessions } from "./session-lifecycle";
 import { runTicketInactivityAutomations } from "./ticket-inactivity";
+import { sendAppointmentReminders } from "./tools/appointments";
 import { expireStaleConfirmations } from "./tools/registry";
 import { processDueDeliveries, purgeOldDeliveries } from "./webhooks";
 
@@ -45,6 +48,9 @@ export async function runBackgroundJobs() {
   await step(results, "requeuedKnowledgeJobs", () => recoverStaleKnowledgeJobs(undefined, 20));
   await step(results, "webhookDeliveries", () => processDueDeliveries({ limit: 50 }));
   await step(results, "purgedDeliveries", () => purgeOldDeliveries({ olderThanDays: 30 }));
+  await step(results, "retriedHubSpotLeads", () => retryPendingHubSpotSyncs());
+  await step(results, "purgedAuditLogs", () => purgeExpiredAuditLogs());
+  await step(results, "appointmentReminders", () => sendAppointmentReminders());
   await step(results, "ticketFollowUps", async () => {
     const inactivity = await runTicketInactivityAutomations();
     results.ticketsClosed = inactivity.closed;

@@ -1,7 +1,7 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { readJsonObject } from "@/src/lib/request-body";
 import {
   TicketPriority,
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
   const value = typeof body.value === "string" ? body.value.trim() : "";
 
   if (action === "delete") {
-    const forbidden = requireRole(session.user, "MANAGER");
+    const forbidden = requirePermission(session.user, "tickets.delete");
 
     if (forbidden) {
       return forbidden;

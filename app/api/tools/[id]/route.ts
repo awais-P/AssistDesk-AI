@@ -1,8 +1,8 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { auditUser } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { BUILT_IN_BY_KEY } from "@/src/lib/tools/builtin-tools";
 import { type HttpToolInput, httpToolData, serializeTool, validateHttpTool } from "@/src/lib/tools/tool-admin";
 
@@ -21,7 +21,7 @@ export async function PATCH(request: Request, context: ToolRouteContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
 
   if (forbidden) {
     return forbidden;
@@ -39,7 +39,7 @@ export async function PATCH(request: Request, context: ToolRouteContext) {
   const onlyToggle = Object.keys(body).every((key) => key === "isEnabled");
 
   if (tool.type === "HTTP" && !onlyToggle) {
-    const admin = requireRole(session.user, "ADMIN");
+    const admin = requirePermission(session.user, "integrations.manage");
 
     if (admin) {
       return admin;
@@ -96,7 +96,7 @@ export async function PATCH(request: Request, context: ToolRouteContext) {
     }
 
     if (typeof body.requiresConfirmation === "boolean" && body.requiresConfirmation !== tool.requiresConfirmation) {
-      const admin = requireRole(session.user, "ADMIN");
+      const admin = requirePermission(session.user, "integrations.manage");
 
       if (admin) {
         return admin;
@@ -127,7 +127,7 @@ export async function DELETE(request: Request, context: ToolRouteContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;

@@ -503,7 +503,7 @@ export function scheduleLeadCrmSync(leadId: string, workspaceId: string) {
 }
 
 /** "Sync now": every lead not yet in the CRM, or changed since its last sync. */
-export async function syncPendingLeads(workspaceId: string, limit = 100) {
+export async function syncPendingLeads(workspaceId: string, limit = 100, options: { continueOnError?: boolean } = {}) {
   const connector = await loadConnector(workspaceId, "HUBSPOT");
 
   if (!connector?.token) {
@@ -519,10 +519,43 @@ export async function syncPendingLeads(workspaceId: string, limit = 100) {
   let synced = 0;
 
   for (const lead of leads) {
-    if (await syncLeadToCrm(lead.id)) {
-      synced += 1;
+    try {
+      if (await syncLeadToCrm(lead.id)) {
+        synced += 1;
+      }
+    } catch (error) {
+      if (!options.continueOnError) {
+        throw error;
+      }
     }
   }
 
   return { synced, remaining: Math.max(0, leads.length - synced) };
+}
+
+/** Background retry sweep (M11): retries un-synced/changed leads for workspaces with HubSpot auto-sync on. */
+export async function retryPendingHubSpotSyncs({ maxWorkspaces = 20, perWorkspace = 25 } = {}) {
+  const connectors = await prisma.connector.findMany({
+    where: { provider: "HUBSPOT", status: "CONNECTED" },
+    select: { workspaceId: true, config: true },
+    take: maxWorkspaces,
+  });
+
+  let synced = 0;
+
+  for (const connector of connectors) {
+    const config = (connector.config ?? {}) as ConnectorConfig;
+    if (config.autoSync === false) {
+      continue;
+    }
+
+    try {
+      const result = await syncPendingLeads(connector.workspaceId, perWorkspace, { continueOnError: true });
+      synced += result.synced;
+    } catch (error) {
+      console.error("[connectors] Background HubSpot retry failed:", error instanceof Error ? error.message : error);
+    }
+  }
+
+  return synced;
 }

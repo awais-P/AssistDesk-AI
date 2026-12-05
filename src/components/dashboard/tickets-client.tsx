@@ -455,6 +455,7 @@ export function TicketsClient({
   const [searchInput, setSearchInput] = useState(filters.q);
   const [view, setView] = useState<ViewMode>("list");
   const [openMenu, setOpenMenu] = useState<MenuName>(null);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [ticketMenuId, setTicketMenuId] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -980,6 +981,20 @@ export function TicketsClient({
         </div>
 
         <div className="flex flex-wrap gap-2.5 xl:justify-end">
+          <button
+            type="button"
+            aria-expanded={advancedFiltersOpen}
+            aria-controls="tickets-advanced-filters"
+            onClick={() => setAdvancedFiltersOpen((current) => !current)}
+            className={`inline-flex h-9 items-center justify-center rounded-lg border px-3.5 text-sm font-medium transition ${
+              advancedFiltersOpen
+                ? "border-white bg-white text-[#050505]"
+                : "border-white/10 bg-[#111111] text-white hover:bg-[#191919]"
+            }`}
+          >
+            Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+          </button>
+
           {activeFilterCount > 0 ? (
             <button
               type="button"
@@ -1007,6 +1022,57 @@ export function TicketsClient({
           ))}
         </div>
       </div>
+
+      {advancedFiltersOpen ? (
+        <section
+          id="tickets-advanced-filters"
+          role="region"
+          aria-label="Advanced filters"
+          className="mt-4 rounded-xl border border-white/10 bg-[#0d0d0d] p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Advanced filters</h2>
+              <p className="text-xs text-slate-400">
+                Combine priority, status, channel, assignee, inbox, tag, and sort order.
+              </p>
+            </div>
+            {activeFilterCount > 0 ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-xs font-medium text-slate-300 underline underline-offset-2 hover:text-white"
+              >
+                Reset all filters
+              </button>
+            ) : null}
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filterMenus.map((item) => (
+              <div key={`panel-${item.key}`}>
+                <label
+                  htmlFor={`advanced-filter-${item.key}`}
+                  className="mb-1.5 block text-xs font-medium text-slate-300"
+                >
+                  {item.label}
+                </label>
+                <select
+                  id={`advanced-filter-${item.key}`}
+                  value={filters[item.key]}
+                  onChange={(event) => navigate({ [item.key]: event.target.value })}
+                  className="h-9 w-full rounded-lg border border-white/10 bg-[#111111] px-3 text-sm text-white outline-none transition focus:border-white"
+                >
+                  {item.options.map((option) => (
+                    <option key={option.value || "__all__"} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {error ? (
         <p

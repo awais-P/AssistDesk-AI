@@ -18,6 +18,83 @@ Entry template:
 
 ---
 
+## 2026-12-03 — M6 Automatic AI Feedback Loop & M1 Bidirectional WhatsApp Media
+**Module:** M1 & M6   **Author:** Ahmed Mujtaba
+**Files:**
+- `src/lib/model-feedback.ts`, `src/lib/llm-runtime.ts`, `src/lib/agent-engine/model-chain.ts`, `src/lib/agent-engine/run-agent.ts`, `src/lib/conversation-runtime.ts`, `src/lib/ticket-workflow.ts`
+- `app/api/widget/[widgetId]/feedback/route.ts`, `src/lib/analytics.ts`, `src/components/dashboard/analytics-improve-workspace.tsx`, `src/components/dashboard/chats-workspace.tsx`
+- `src/lib/uploads.ts`, `src/lib/voice.ts`, `src/lib/document-extract.ts`, `src/lib/integrations/whatsapp.ts`, `src/lib/integrations/whatsapp-media.ts`, `src/lib/integrations/channel-inbound.ts`, `src/lib/integrations/channel-outbound.ts`, `app/api/integrations/whatsapp/webhook/[integrationId]/route.ts`, `app/api/chat-attachments/route.ts`, `src/components/widget/chatbot-widget-client.tsx`
+- tests `tests/unit/feedback-and-whatsapp-media.test.ts` (`UT-80.01`–`UT-80.04`), `tests/integration/feedback-and-whatsapp-media.int.ts` (`IT-40.01`–`IT-40.02`)
+**Added:**
+- **M6 FE-3 Automatic Feedback Loop:** Added workspace-scoped Laplace-smoothed model ranking from customer 👍/👎 feedback (`getPreferredManagedModels` wired into `llm-runtime.ts`, `run-agent.ts`, `model-chain.ts`, `conversation-runtime.ts`, `ticket-workflow.ts`, with cache invalidation on new ratings). Thumbs-down ratings now automatically re-open `AiInteraction.reviewedAt`, record `WEAK_REPLY_FLAGGED` session timeline events, raise `WEAK_AI_REPLY` dashboard notifications, and expose model/review status + mark-reviewed toggles on `/dashboard/analytics/improve`.
+- **M1 FE-3 Bidirectional WhatsApp Media:** Added inbound WhatsApp `image`, `document`, and `audio`/voice-note parsing (`parseWhatsAppMessages`), Cloud API media download + attachment storage (`storeUploadBuffer`, including audio `.mp3`/`.ogg`/`.m4a`/`.wav`/`.webm`/`.amr`), Deepgram pre-recorded voice-note transcription (`transcribeAudioBuffer`), document & image OCR/text extraction (`extractImageText`), native outbound WhatsApp media delivery (`uploadWhatsAppMedia` + `sendWhatsAppMedia` in `deliverWhatsAppAttachments`), automatic outbound Deepgram TTS voice-note replies (`synthesizeVoiceNoteBuffer` when inbound was a voice note), and audio attachment playback/upload in Chats and Widget UIs.
+
+---
+
+## 2026-12-03 (Medium Batch 2) — M11 Public API Write Endpoints & Custom Roles Expansion, M9 Skill-Based Routing & M2 Appointment Reminders/`.ics`
+**Module:** M2, M9 & M11   **Author:** Ahmed Mujtaba
+**Files:**
+- `prisma/schema.prisma`, `prisma/migrations/20261203220000_skills_routing_and_appointment_reminders/migration.sql`
+- `src/lib/api-keys-public.ts`, `src/lib/public-api.ts`, `src/lib/public-api-spec.ts`, `app/api/v1/tickets/[id]/route.ts`, `app/api/v1/knowledge/route.ts`, `app/api/v1/knowledge/[id]/route.ts`, `app/api/v1/webhooks/route.ts`, `app/api/v1/webhooks/[id]/route.ts`
+- `src/lib/permissions.ts`, `src/components/dashboard/roles-workspace.tsx`, and 51 workspace API routes & dashboard pages migrated from `requireRole`/`hasRole` to `requirePermission`/`can`
+- `src/lib/escalation-routing.ts`, `src/lib/escalation.ts`, `app/api/escalations/alerts/route.ts`, `src/components/dashboard/escalation-alerts-section.tsx`, `app/api/users/[id]/route.ts`, `app/dashboard/users/page.tsx`, `src/components/dashboard/users-workspace.tsx`
+- `src/lib/mailer.ts`, `src/lib/tools/appointments-math.ts`, `src/lib/tools/appointments.ts`, `src/lib/background-jobs.ts`, `app/api/appointments/settings/route.ts`, `app/api/appointments/[id]/route.ts`, `src/components/dashboard/tools/appointments-workspace.tsx`
+- tests `tests/unit/medium-batch-2.test.ts` (`UT-79.01`–`UT-79.04`), `tests/integration/medium-batch-2.int.ts` (`IT-39.01`–`IT-39.04`), `tests/unit/audit-and-permissions.test.ts`, `tests/integration/custom-roles.int.ts`
+**Added:**
+- **M11 Public API Write Endpoints:** Added `PATCH /api/v1/tickets/{id}`, `GET/POST /api/v1/knowledge`, `GET/PATCH/DELETE /api/v1/knowledge/{id}`, `GET/POST /api/v1/webhooks`, `PATCH/DELETE /api/v1/webhooks/{id}`, new API scopes (`knowledge:read`, `knowledge:write`, `webhooks:read`, `webhooks:write`), audit trails, and OpenAPI 3.1 schema definitions.
+- **M11 Expanded Custom Roles:** Expanded `PERMISSIONS` from 11 to 19 granular permissions (`tickets.delete`, `contacts.manage`, `analytics.view`, `agents.manage`, `chatbots.manage`, `integrations.manage`, `team.manage`, `settings.manage`) and replaced hardcoded role gates across dashboard routes & pages.
+- **M9 Skill-Based Routing:** Added `User.skills`, `WorkspaceSetting.escalationSkillRules`, `SKILL_BASED` routing mode with keyword matching + round-robin tiebreaking and generalist fallback, skill rules UI in `EscalationAlertsSection`, and skill tagging on Users.
+- **M2 Appointment Reminders & `.ics`:** Added configurable `WorkspaceSetting.appointmentReminderMinutes`, idempotent background email reminder sweep (`sendAppointmentReminders` in `runBackgroundJobs()`), and RFC 5545 `.ics` calendar export via `GET /api/appointments/[id]?format=ics`.
+
+---
+
+## 2026-12-03 (Medium Batch 1) — M1 Widget UX (`FR-17.x`), M5 Multi-Instance Scaling (`PER-3`) & Email OTP Linking (`SEC-31`), M10 Cloud KB Storage & Scanned PDF OCR
+**Module:** M1, M5 & M10   **Author:** Ahmed Mujtaba
+**Files:**
+- `prisma/schema.prisma`, `prisma/migrations/20261203180000_kb_cloud_widget_presence_otp/migration.sql`
+- `src/lib/uploads.ts`, `src/lib/knowledge-indexing.ts`, `src/lib/document-extract.ts`, `app/api/knowledge-sources/route.ts`, `app/api/knowledge-sources/[id]/route.ts`, `app/api/knowledge-sources/bulk/route.ts`
+- `src/lib/realtime.ts`, `src/lib/visitor-presence.ts`, `app/api/chat-sessions/events/route.ts`
+- `src/lib/mailer.ts`, `src/lib/session-memory.ts`, `src/lib/widget-session.ts`, `app/api/widget/[widgetId]/verify/route.ts`, `app/api/widget/[widgetId]/messages/route.ts`, `app/api/widget/[widgetId]/stream/route.ts`
+- `src/lib/chat-session-list.ts`, `app/api/chat-sessions/[id]/context/route.ts`, `app/api/chat-sessions/[id]/messages/route.ts`, `src/components/widget/chatbot-widget-client.tsx`, `src/components/dashboard/chats-workspace.tsx`
+- tests `tests/unit/medium-batch-1.test.ts` (`UT-78.01`–`UT-78.03`), `tests/integration/medium-batch-1.int.ts` (`IT-38.01`–`IT-38.03`)
+**Added:**
+- **M10 Cloud Storage & OCR:** Added `KnowledgeSource.storageUrl` backed by Cloudinary uploads (`uploadBufferToCloud`, `deleteCloudUploadByUrl`), automatic remote buffer fetching during re-index when local storage is missing, and scanned-PDF OCR fallback (`encodeRawPixelsToPng`, `extractImages`, supporting Vision LLMs, OCR.space, and custom OCR endpoints).
+- **M5 `PER-3 / OPS-09` Multi-instance Scaling:** Added PostgreSQL `LISTEN/NOTIFY` event bus broadcasting in `realtime.ts` and throttled `ChatSession.visitorLastSeenAt` persistence + cross-instance `listOnlineVisitorSessions`.
+- **M5 `SEC-31` Visitor Email OTP:** Added 6-digit email OTP verification before linking an unverified website visitor to an existing customer record (`/api/widget/[widgetId]/verify`, `sendVisitorOtpEmail`, inline OTP verification card in `ChatbotWidgetClient`).
+- **M1 `FR-17.x` Widget Polish:** Team-availability status indicator (`bg-emerald-400` vs AI-only `bg-sky-300`), bidirectional `teamReadAt`/`visitorReadAt` read receipts (`Delivered` → `Seen`), and distinct AI Assistant vs Human Agent message styling.
+
+---
+
+## 2026-12-03 — Small (`S`) backlog completion: onboarding KB requirement, billing period usage, isolated billing browser test, Tickets advanced filters, user profile avatar, HubSpot background retry, audit retention & cleanup (`FR-3.6`, `FR-5.4`, `OPS-03`, `OPS-10`)
+**Module:** M1, M3, M7, M10, M11 & Tooling   **Author:** Ahmed Mujtaba
+**Files:**
+- `package.json`, `package-lock.json` (`OPS-03`)
+- `prisma/schema.prisma`, `prisma/migrations/20261203120000_user_avatar_and_audit_retention/migration.sql`
+- `src/components/setup/setup-wizard.tsx`, `tests/ui/setup-wizard.spec.ts` (`FR-3.6`)
+- `src/lib/billing.ts`, `app/api/billing/route.ts`, `tests/ui/billing.spec.ts`, `tests/ui/README.md`, `M3_SUBSCRIPTION_PAYMENT.md`
+- `src/components/dashboard/tickets-client.tsx`, `tests/ui/tickets.spec.ts` (`FR-5.4`)
+- `app/api/profile/avatar/route.ts`, `app/dashboard/layout.tsx`, `app/dashboard/profile/page.tsx`, `src/components/dashboard/dashboard-sidebar.tsx`, `src/components/dashboard/profile-form.tsx`
+- `src/lib/connectors.ts`, `src/lib/audit.ts`, `src/lib/background-jobs.ts`, `app/api/settings/route.ts`, `app/dashboard/settings/page.tsx`, `src/components/dashboard/settings-workspace.tsx`, `M11_INTEGRATIONS_CUSTOMIZATION.md`
+- `scripts/e2e/seed-demo.mjs` (`OPS-10`)
+- `REMAINING_WORK.md`
+- tests `tests/unit/small-backlog-fixes.test.ts` (`UT-77.01`–`UT-77.05`), `tests/integration/small-backlog-fixes.int.ts` (`IT-37.01`–`IT-37.02`)
+**Added:**
+- `User.avatarUrl` (`String?`), `POST` / `DELETE /api/profile/avatar` (2 MB PNG/JPG/GIF/WebP via `storeUpload` under `avatars` with audit events `profile.avatar_updated` / `profile.avatar_removed`), avatar upload/remove UI in `ProfileForm`, and avatar rendering with initials fallback in `DashboardSidebar`.
+- Collapsible `Filters` toggle and `role="region" aria-label="Advanced filters"` panel on Tickets (`FR-5.4`) alongside quick filter controls.
+- `billing.ts` `usagePeriodStart(subscription, now)` so active paid monthly subscriptions count AI-reply usage from `currentPeriodStart` and yearly subscriptions step monthly from `currentPeriodStart`, falling back to UTC month start on Free/Trialing.
+- `UI-BIL-04` browser test in `tests/ui/billing.spec.ts` operating on an isolated throwaway workspace for Growth/Business checkout, Cancel, and Keep plan checks.
+- Background jobs wired into `runBackgroundJobs()`: `retryPendingHubSpotSyncs` (auto-sync retry sweep for connected HubSpot integrations) and `purgeExpiredAuditLogs` (using configurable `WorkspaceSetting.auditRetentionDays`, `7..3650` days or unlimited via Settings UI & `/api/settings`).
+**Removed / Fixed:**
+- Uninstalled unused `@stripe/stripe-js` and `@deepgram/sdk` packages (`OPS-03`).
+- Removed `"Skip for now"` on Step 3 (Knowledge Base) of `SetupWizard` so URLs, manual knowledge text, or prior saved sources are required before advancing (`FR-3.6`).
+- Removed obsolete PGlite 500-retry loop from `scripts/e2e/seed-demo.mjs` (`OPS-10`) and synced `M3_SUBSCRIPTION_PAYMENT.md` / `M11_INTEGRATIONS_CUSTOMIZATION.md`.
+**Documented Decisions (SRS/SDS deviations):**
+- M1 `FR-8.1`: Full multi-tab agent configuration workspace is retained in place of a side drawer for richer tool/prompt/knowledge editing.
+- M1 Agent delete & M10 `FE-3` knowledge delete: Immediate hard delete with transactional cascades and audit logging is retained in place of SDS soft-delete flags (`DELETED` state).
+- M3 Over-limit workspaces: Soft-cap retention on downgrade — existing seats/items/usage stay intact while creating new items above the plan cap is blocked.
+
+---
+
 ## 2026-12-02 (pass 2) — Remaining M1/M2/M4/M5/M7/M8 UX, validation & API hardening (UI-39, UI-41, UI-42, FR-11.1, SEC-35, FR-2/4, FR-6.8, FR-15.1, USE-2, UI-23, BUG-15)
 **Module:** M1, M2, M4, M5, M7, M8 & API Input Validation   **Author:** Ahmed Mujtaba
 **Files:**

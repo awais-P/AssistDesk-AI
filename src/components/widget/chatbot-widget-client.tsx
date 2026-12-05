@@ -63,6 +63,11 @@ type LeadPrompt = {
   prefill: Record<string, string>;
 };
 
+type VerificationPrompt = {
+  channel: "email";
+  maskedEmail: string;
+};
+
 /** The visitor's conversation as the server reports it (Module 5 session lifecycle). */
 type WidgetSessionState = {
   id: string;
@@ -73,6 +78,10 @@ type WidgetSessionState = {
   idleTimeoutMinutes: number;
   closedReason: string | null;
   continuesPrevious: boolean;
+  teamReadAt?: string | null;
+  visitorReadAt?: string | null;
+  identityVerified?: boolean;
+  verificationRequired?: VerificationPrompt | null;
 };
 
 type ContactState = {
@@ -279,6 +288,14 @@ function AttachmentList({ attachments }: { attachments: WidgetAttachment[] }) {
               className="max-h-44 rounded-xl border border-slate-200 object-cover"
             />
           </a>
+        ) : attachment.mimeType.startsWith("audio/") ? (
+          <div
+            key={attachment.url}
+            className="flex flex-col gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
+          >
+            <span className="truncate font-medium">{attachment.name}</span>
+            <audio controls preload="metadata" src={attachment.url} className="h-8 max-w-full" />
+          </div>
         ) : (
           <a
             key={attachment.url}
@@ -312,6 +329,7 @@ type SendResult = {
   messages?: WidgetMessage[];
   leadPrompt?: LeadPrompt | null;
   pendingConfirmation?: PendingConfirmation | null;
+  verificationRequired?: VerificationPrompt | null;
 };
 
 export function ChatbotWidgetClient({
@@ -352,6 +370,10 @@ export function ChatbotWidgetClient({
   const [liveUpdates, setLiveUpdates] = useState(true);
   const [leadPrompt, setLeadPrompt] = useState<LeadPrompt | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
+  const [verificationRequired, setVerificationRequired] = useState<VerificationPrompt | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpError, setOtpError] = useState("");
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [leadValues, setLeadValues] = useState<Record<string, string>>({});
   const [leadErrors, setLeadErrors] = useState<Record<string, string>>({});
   const [leadConsent, setLeadConsent] = useState(false);
@@ -536,6 +558,7 @@ export function ChatbotWidgetClient({
         session?: WidgetSessionState | null;
         leadPrompt?: LeadPrompt | null;
         pendingConfirmation?: PendingConfirmation | null;
+        verificationRequired?: VerificationPrompt | null;
       };
 
       if (!response.ok) {
@@ -556,6 +579,9 @@ export function ChatbotWidgetClient({
 
       setSession(data.session);
       setPendingConfirmation(data.pendingConfirmation ?? null);
+      setVerificationRequired(
+        data.session.verificationRequired ?? data.verificationRequired ?? null,
+      );
       setMessages((current) => mergeMessages(current, data.messages ?? []));
       setRatings((current) => {
         const next = { ...current };
@@ -621,6 +647,7 @@ export function ChatbotWidgetClient({
           };
           setSession(data.session);
           setOperatorsOnline(data.operatorsOnline);
+          setVerificationRequired(data.session.verificationRequired ?? null);
         } catch {}
       });
       source.addEventListener("error", () => {
@@ -722,6 +749,78 @@ export function ChatbotWidgetClient({
     setContactDismissed(true);
   }
 
+  async function submitOtpCode() {
+    const code = otpCode.trim();
+
+    if (!/^\d{6}$/.test(code)) {
+      setOtpError("Enter the 6-digit code sent to your email.");
+      return;
+    }
+
+    setOtpError("");
+    setIsVerifyingOtp(true);
+
+    try {
+      const response = await widgetFetch(`/api/widget/${widgetId}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify", code }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        verified?: boolean;
+        session?: WidgetSessionState | null;
+      };
+
+      if (!response.ok || !data.verified) {
+        setOtpError(data.error || "Could not verify the code.");
+        return;
+      }
+
+      if (data.session) {
+        setSession(data.session);
+      }
+
+      setVerificationRequired(null);
+      setOtpCode("");
+      await loadHistory();
+    } catch {
+      setOtpError("Could not reach the server. Please try again.");
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  }
+
+  async function resendOtpCode() {
+    setOtpError("");
+    setIsVerifyingOtp(true);
+
+    try {
+      const response = await widgetFetch(`/api/widget/${widgetId}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "resend" }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        verificationRequired?: VerificationPrompt | null;
+      };
+
+      if (!response.ok) {
+        setOtpError(data.error || "Could not resend the code.");
+        return;
+      }
+
+      if (data.verificationRequired) {
+        setVerificationRequired(data.verificationRequired);
+      }
+    } catch {
+      setOtpError("Could not reach the server. Please try again.");
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  }
+
   async function sendMessage(rawContent: string) {
     const content = rawContent.trim();
 
@@ -777,6 +876,7 @@ export function ChatbotWidgetClient({
       }
 
       setSession(nextSession);
+      setVerificationRequired(nextSession.verificationRequired ?? data.verificationRequired ?? null);
       setLiveUpdates(true);
       setMessages((current) => {
         const withoutPending = current.filter((message) => message.id !== pendingUserMessage.id);
@@ -1166,18 +1266,27 @@ export function ChatbotWidgetClient({
     );
   }
 
+  const presenceState = !config.isActive
+    ? "paused"
+    : operatorsOnline
+      ? "team"
+      : config.online
+        ? "ai"
+        : "offline";
   const statusLabel = !config.isActive
     ? "Paused"
     : operatorsOnline
       ? "Online — team available"
       : config.online
-        ? "Online"
+        ? "Online — AI assistant"
         : "Offline";
   const statusDotClass = !config.isActive
     ? "bg-slate-300"
-    : operatorsOnline || config.online
+    : operatorsOnline
       ? "bg-emerald-400"
-      : "bg-orange-400";
+      : config.online
+        ? "bg-sky-300 ring-2 ring-white/40"
+        : "bg-orange-400";
   // While the lead form is open the assistant waits for it (SRS: AI paused).
   const inputDisabled = !config.isActive || missingContactFields.length > 0 || Boolean(leadPrompt);
   const coolingDown = cooldownUntil > now;
@@ -1208,7 +1317,7 @@ export function ChatbotWidgetClient({
             <div>
               <p className="text-xl font-semibold leading-tight">{config.name}</p>
               <div className="mt-1.5 flex items-center gap-2 text-sm text-white/90">
-                <span className={`h-2.5 w-2.5 rounded-full ${statusDotClass}`} />
+                <span className={`h-2.5 w-2.5 rounded-full ${statusDotClass}`} data-presence={presenceState} />
                 <span>{statusLabel}</span>
               </div>
             </div>
@@ -1344,17 +1453,43 @@ export function ChatbotWidgetClient({
           }
 
           const isUser = message.sender === "USER";
+          const isAgent = message.sender === "AGENT";
+          const isAi = message.sender === "AI";
           const isPending = message.id.startsWith("pending-");
+          const isSeen =
+            isUser &&
+            !isPending &&
+            Boolean(
+              session?.teamReadAt &&
+                new Date(session.teamReadAt).getTime() >= new Date(message.createdAt).getTime(),
+            );
 
           return (
             <div key={message.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
               <div className="max-w-[82%]">
-                {!isUser && message.sender === "AGENT" && message.authorName ? (
-                  <p className="mb-1 pl-2 text-xs font-medium text-slate-600">{message.authorName}</p>
+                {isAgent ? (
+                  <p className="mb-1 flex items-center gap-1.5 pl-2 text-xs font-medium text-amber-800">
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                      Team
+                    </span>
+                    <span>{message.authorName || "Support agent"}</span>
+                  </p>
+                ) : isAi ? (
+                  <p className="mb-1 flex items-center gap-1.5 pl-2 text-xs font-medium text-slate-500">
+                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                      AI
+                    </span>
+                    <span>{config.agentName}</span>
+                  </p>
                 ) : null}
                 <div
+                  data-sender-role={isUser ? "user" : isAgent ? "agent" : "ai"}
                   className={`rounded-[22px] px-5 py-3 text-sm leading-6 shadow-sm ${
-                    isUser ? "bg-[#f2f4f8] text-slate-800" : "bg-[#eef4ff] text-slate-700"
+                    isUser
+                      ? "bg-[#f2f4f8] text-slate-800"
+                      : isAgent
+                        ? "border border-amber-200 bg-amber-50/90 text-slate-900"
+                        : "border border-blue-100 bg-[#eef4ff] text-slate-700"
                   } ${isPending ? "opacity-70" : ""}`}
                 >
                   {message.content ? <MessageBody message={message} /> : null}
@@ -1367,9 +1502,19 @@ export function ChatbotWidgetClient({
                 >
                   <span>{isPending ? "Sending…" : formatTime(message.createdAt)}</span>
                   {isUser && !isPending ? (
-                    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-label="Delivered">
-                      <path d="m5 13 4 4L19 7" />
-                    </svg>
+                    isSeen ? (
+                      <span className="inline-flex items-center gap-0.5 text-sky-600" title="Seen">
+                        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" role="img" aria-label="Seen">
+                          <path d="m2 13 4 4L16 7" />
+                          <path d="m8 13 4 4 10-10" />
+                        </svg>
+                        <span>Seen</span>
+                      </span>
+                    ) : (
+                      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" role="img" aria-label="Delivered">
+                        <path d="m5 13 4 4L19 7" />
+                      </svg>
+                    )
                   ) : null}
                   {message.sender === "AI" && !isPending ? (
                     <span className="ml-1 flex items-center gap-0.5" role="group" aria-label="Was this answer helpful?">
@@ -1473,6 +1618,54 @@ export function ChatbotWidgetClient({
               ))}
             </div>
           </div>
+        ) : null}
+
+        {verificationRequired && session?.status !== "CLOSED" ? (
+          <section
+            className="rounded-[22px] border bg-white p-4 shadow-sm"
+            style={{ borderColor: `${config.primaryColor}55` }}
+            aria-label="Verify your email"
+          >
+            <p className="text-sm font-semibold text-slate-800">Verify your email</p>
+            <p className="mt-1 text-xs text-slate-600">
+              We sent a 6-digit code to <span className="font-medium">{verificationRequired.maskedEmail}</span> to verify your identity before linking your history.
+            </p>
+            <form
+              className="mt-3 flex flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submitOtpCode();
+              }}
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={otpCode}
+                onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="6-digit code"
+                aria-label="Verification code"
+                className="h-9 w-32 rounded-full border border-slate-200 px-3 text-center text-sm tracking-widest outline-none focus:border-slate-400"
+              />
+              <button
+                type="submit"
+                disabled={isVerifyingOtp}
+                className="h-9 rounded-full px-4 text-sm font-semibold text-white transition disabled:opacity-60"
+                style={{ backgroundColor: config.primaryColor }}
+              >
+                {isVerifyingOtp ? "Checking…" : "Verify"}
+              </button>
+              <button
+                type="button"
+                disabled={isVerifyingOtp}
+                onClick={() => void resendOtpCode()}
+                className="h-9 rounded-full border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                Resend code
+              </button>
+            </form>
+            {otpError ? <p className="mt-2 text-xs text-red-600">{otpError}</p> : null}
+          </section>
         ) : null}
 
         {pendingConfirmation && session?.status !== "CLOSED" && !leadPrompt ? (

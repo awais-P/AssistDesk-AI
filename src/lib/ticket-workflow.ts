@@ -336,7 +336,15 @@ async function generateTicketAiReply(ticket: ReplyTicket, agent: TicketAgent) {
             triggeredBy: "MODEL",
           },
         })
-      : await generateAgentReply({ agent: toRuntimeAgent(agent), question, sources: hydratedSources, history, channel: "EMAIL", memory });
+      : await generateAgentReply({
+          agent: toRuntimeAgent(agent),
+          question,
+          sources: hydratedSources,
+          history,
+          channel: "EMAIL",
+          memory,
+          workspaceId: ticket.workspaceId,
+        });
 
   // An answer built from successful actions counts as confident even without a knowledge match.
   const agentic = response as Partial<{ toolCalls: number; status: string }>;

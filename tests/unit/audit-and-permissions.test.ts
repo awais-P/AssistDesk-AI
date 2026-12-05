@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { changedFields, redactMetadata } from "@/src/lib/audit";
 import { parseAuditFilters } from "@/src/lib/audit-queries";
-import { can, effectivePermissions, roleHas, validateCustomRole } from "@/src/lib/permissions";
+import { PERMISSION_KEYS, can, effectivePermissions, roleHas, validateCustomRole } from "@/src/lib/permissions";
 
 describe("UT-54 permission matrix and custom roles - Module 11 FE-3, FE-4", () => {
   it("UT-54.01 built-in roles get the permissions of their level and above", () => {
@@ -24,7 +24,7 @@ describe("UT-54 permission matrix and custom roles - Module 11 FE-3, FE-4", () =
 
   it("UT-54.03 the owner keeps every permission so a workspace cannot lock itself out", () => {
     const owner = { role: "OWNER", customRole: { permissions: [], deniedPermissions: ["roles.manage", "audit.view"] } };
-    expect(effectivePermissions(owner)).toHaveLength(11);
+    expect(effectivePermissions(owner)).toHaveLength(PERMISSION_KEYS.length);
   });
 
   it("UT-54.04 validates custom roles", () => {
@@ -107,7 +107,7 @@ describe("UT-60 API keys and the public API description - Module 11 FE-2", async
   });
 
   it("UT-60.04 the OpenAPI description lists every endpoint and scope", () => {
-    expect(Object.keys(OPENAPI_SPEC.paths)).toEqual(["/", "/tickets", "/tickets/{id}", "/contacts", "/leads", "/conversations", "/conversations/{id}", "/escalations"]);
+    expect(Object.keys(OPENAPI_SPEC.paths)).toEqual(["/", "/tickets", "/tickets/{id}", "/knowledge", "/knowledge/{id}", "/webhooks", "/webhooks/{id}", "/contacts", "/leads", "/conversations", "/conversations/{id}", "/escalations"]);
     for (const scope of API_SCOPE_KEYS) {
       expect(OPENAPI_SPEC.components.securitySchemes.apiKey.description).toContain(scope);
     }

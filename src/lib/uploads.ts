@@ -22,10 +22,26 @@ const extensionByMime: Record<string, string> = {
   "application/pdf": "pdf",
   "text/plain": "txt",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "audio/ogg": "ogg",
+  "audio/opus": "ogg",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/mp4": "m4a",
+  "audio/m4a": "m4a",
+  "audio/aac": "aac",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/webm": "webm",
+  "audio/amr": "amr",
 };
 
 export const imageMimeTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+export const audioMimeTypes = Object.keys(extensionByMime).filter((mime) => mime.startsWith("audio/"));
 export const attachmentMimeTypes = Object.keys(extensionByMime);
+
+export function normalizeMimeType(mimeType: string | null | undefined) {
+  return (mimeType || "").split(";")[0].trim().toLowerCase();
+}
 
 export function mimeTypeForStoredFile(fileName: string) {
   const extension = fileName.split(".").pop()?.toLowerCase();
@@ -38,7 +54,7 @@ export function mimeTypeForStoredFile(fileName: string) {
  * so stored attachments are never publicly readable without a valid token.
  */
 export function signUploadUrl(rawUrl: string, ttlSeconds = ATTACHMENT_URL_TTL_SECONDS) {
-  const match = rawUrl.match(/^(\/api\/uploads\/attachments\/([a-f0-9]{32}\.[a-z]{3,4}))(?:\?.*)?$/);
+  const match = rawUrl.match(/^(\/api\/uploads\/attachments\/([a-f0-9]{32}\.[a-z0-9]{2,5}))(?:\?.*)?$/);
 
   if (!match) {
     return rawUrl;
@@ -56,7 +72,7 @@ export function verifySignedUploadUrl(folder: string, fileName: string, searchPa
     return true;
   }
 
-  if (!/^[a-f0-9]{32}\.[a-z]{3,4}$/.test(fileName)) {
+  if (!/^[a-f0-9]{32}\.[a-z0-9]{2,5}$/.test(fileName)) {
     return false;
   }
 
@@ -83,6 +99,10 @@ function cloudinaryConfig() {
   const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
 
   return cloudName && apiKey && apiSecret ? { cloudName, apiKey, apiSecret } : null;
+}
+
+export function isCloudStorageConfigured() {
+  return Boolean(cloudinaryConfig());
 }
 
 async function uploadToCloudinary(
@@ -116,6 +136,123 @@ async function uploadToCloudinary(
   return data.secure_url;
 }
 
+export async function uploadBufferToCloud({
+  bytes,
+  fileName,
+  mimeType,
+  folder,
+}: {
+  bytes: Buffer | Uint8Array;
+  fileName: string;
+  mimeType: string;
+  folder: "knowledge" | "attachments" | "avatars";
+}): Promise<string | null> {
+  const config = cloudinaryConfig();
+
+  if (!config) {
+    return null;
+  }
+
+  const file = new File([new Uint8Array(bytes)], fileName || "file", {
+    type: mimeType || "application/octet-stream",
+  });
+  return uploadToCloudinary(file, folder, config);
+}
+
+export async function deleteCloudUploadByUrl(url: string | null | undefined) {
+  if (!url) {
+    return;
+  }
+
+  const config = cloudinaryConfig();
+
+  if (!config) {
+    return;
+  }
+
+  const match = url.match(
+    new RegExp(`^https://res\\.cloudinary\\.com/${config.cloudName}/(image|raw)/upload/(?:v\\d+/)?(.+)$`),
+  );
+
+  if (!match) {
+    return;
+  }
+
+  const [, resourceType, rawPath] = match;
+  const publicId = resourceType === "image" ? rawPath.replace(/\.[a-z0-9]+$/i, "") : rawPath;
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const signature = createHash("sha1")
+    .update(`public_id=${publicId}&timestamp=${timestamp}${config.apiSecret}`)
+    .digest("hex");
+  const form = new FormData();
+  form.set("public_id", publicId);
+  form.set("api_key", config.apiKey);
+  form.set("timestamp", timestamp);
+  form.set("signature", signature);
+
+  await fetch(`https://api.cloudinary.com/v1_1/${config.cloudName}/${resourceType}/destroy`, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => undefined);
+}
+
+/**
+ * Stores an uploaded buffer directly (used for inbound WhatsApp media as well as form uploads).
+ */
+export async function storeUploadBuffer({
+  bytes,
+  fileName,
+  mimeType: rawMimeType,
+  folder,
+  allowedMimeTypes = attachmentMimeTypes,
+  maxBytes,
+}: {
+  bytes: Buffer | Uint8Array;
+  fileName: string;
+  mimeType: string;
+  folder: "avatars" | "attachments";
+  allowedMimeTypes?: string[];
+  maxBytes: number;
+}): Promise<StoredUpload> {
+  const mimeType = normalizeMimeType(rawMimeType);
+
+  if (!allowedMimeTypes.includes(mimeType)) {
+    throw new Error("This file type is not allowed.");
+  }
+
+  if (bytes.byteLength > maxBytes) {
+    throw new Error(`Files must be ${Math.round(maxBytes / 1024 / 1024)} MB or smaller.`);
+  }
+
+  const cloudinary = cloudinaryConfig();
+  const name = fileName.slice(0, 120) || "file";
+
+  if (cloudinary) {
+    const file = new File([new Uint8Array(bytes)], name, { type: mimeType });
+    return {
+      url: await uploadToCloudinary(file, folder, cloudinary),
+      name,
+      mimeType,
+      size: bytes.byteLength,
+    };
+  }
+
+  const storedName = `${randomBytes(16).toString("hex")}.${extensionByMime[mimeType]}`;
+  const directory = path.join(LOCAL_UPLOAD_ROOT, folder);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, storedName), Buffer.from(bytes));
+
+  const basePath = `${LOCAL_UPLOAD_URL_PREFIX}${folder}/${storedName}`;
+
+  return {
+    url: folder === "attachments" ? signUploadUrl(basePath) : basePath,
+    name,
+    mimeType,
+    size: bytes.byteLength,
+  };
+}
+
 /**
  * Stores an uploaded image or attachment. Uses Cloudinary (SRS CON-7) when configured,
  * otherwise saves to local storage and serves it through /api/uploads.
@@ -131,7 +268,9 @@ export async function storeUpload({
   allowedMimeTypes: string[];
   maxBytes: number;
 }): Promise<StoredUpload> {
-  if (!allowedMimeTypes.includes(file.type)) {
+  const normalizedMime = normalizeMimeType(file.type);
+
+  if (!allowedMimeTypes.includes(normalizedMime)) {
     throw new Error("This file type is not allowed.");
   }
 
@@ -139,35 +278,18 @@ export async function storeUpload({
     throw new Error(`Files must be ${Math.round(maxBytes / 1024 / 1024)} MB or smaller.`);
   }
 
-  const cloudinary = cloudinaryConfig();
-  const name = file.name.slice(0, 120) || "file";
-
-  if (cloudinary) {
-    return {
-      url: await uploadToCloudinary(file, folder, cloudinary),
-      name,
-      mimeType: file.type,
-      size: file.size,
-    };
-  }
-
-  const fileName = `${randomBytes(16).toString("hex")}.${extensionByMime[file.type]}`;
-  const directory = path.join(LOCAL_UPLOAD_ROOT, folder);
-  await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, fileName), Buffer.from(await file.arrayBuffer()));
-
-  const basePath = `${LOCAL_UPLOAD_URL_PREFIX}${folder}/${fileName}`;
-
-  return {
-    url: folder === "attachments" ? signUploadUrl(basePath) : basePath,
-    name,
-    mimeType: file.type,
-    size: file.size,
-  };
+  return storeUploadBuffer({
+    bytes: Buffer.from(await file.arrayBuffer()),
+    fileName: file.name,
+    mimeType: normalizedMime,
+    folder,
+    allowedMimeTypes,
+    maxBytes,
+  });
 }
 
 export async function readLocalUpload(folder: string, fileName: string) {
-  if (!["avatars", "attachments"].includes(folder) || !/^[a-f0-9]{32}\.[a-z]{3,4}$/.test(fileName)) {
+  if (!["avatars", "attachments"].includes(folder) || !/^[a-f0-9]{32}\.[a-z0-9]{2,5}$/.test(fileName)) {
     return null;
   }
 
@@ -178,16 +300,30 @@ export async function readLocalUpload(folder: string, fileName: string) {
   }
 }
 
+export function extractLocalAttachmentFileName(url: string) {
+  if (!url.startsWith(LOCAL_UPLOAD_URL_PREFIX)) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(url, "http://localhost");
+    const match = parsed.pathname.match(/^\/api\/uploads\/attachments\/([a-f0-9]{32}\.[a-z0-9]{2,5})$/);
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Only URLs produced by storeUpload (and properly signed for attachments) are accepted. */
 export function isTrustedUploadUrl(url: string) {
   if (url.startsWith(LOCAL_UPLOAD_URL_PREFIX)) {
-    if (/^\/api\/uploads\/avatars\/[a-f0-9]{32}\.[a-z]{3,4}$/.test(url)) {
+    if (/^\/api\/uploads\/avatars\/[a-f0-9]{32}\.[a-z0-9]{2,5}$/.test(url)) {
       return true;
     }
 
     try {
       const parsed = new URL(url, "http://localhost");
-      const match = parsed.pathname.match(/^\/api\/uploads\/attachments\/([a-f0-9]{32}\.[a-z]{3,4})$/);
+      const match = parsed.pathname.match(/^\/api\/uploads\/attachments\/([a-f0-9]{32}\.[a-z0-9]{2,5})$/);
 
       if (!match) {
         return false;

@@ -1,0 +1,11 @@
+{
+  "name": "assistdesk-architecture-explorer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone modular architecture explorer and code-flow visualizer for AssistDesk AI",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  }
+}

@@ -1,3 +1,4 @@
+import { can } from "@/src/lib/permissions";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@/app/generated/prisma/client";
@@ -13,7 +14,6 @@ import {
 } from "@/src/components/dashboard/tickets-client";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole } from "@/src/lib/rbac";
 import TicketsLoading from "./loading";
 
 type TicketsPageProps = {
@@ -212,7 +212,7 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
         currentUser={{
           id: session.user.id,
           fullName: session.user.fullName,
-          canDeleteTickets: hasRole(session.user.role, "MANAGER"),
+          canDeleteTickets: can(session.user, "tickets.delete"),
         }}
       />
     </Suspense>

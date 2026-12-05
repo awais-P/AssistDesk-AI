@@ -212,6 +212,100 @@ export async function sendVerificationEmail({
 }
 
 /**
+ * SEC-31: Sends a one-time 6-digit verification code before linking a website chat
+ * visitor to an existing customer record.
+ */
+export async function sendVisitorOtpEmail({
+  email,
+  code,
+  brandName = "AssistDesk",
+}: {
+  email: string;
+  code: string;
+  brandName?: string;
+}): Promise<{ status: EmailDeliveryStatus; error: string | null }> {
+  try {
+    const sent = await sendPlatformEmail({
+      to: [email.trim()],
+      subject: `Your ${brandName} verification code: ${code}`,
+      text: `Your ${brandName} one-time verification code is ${code}.\n\nEnter this code in the chat widget to verify your identity and access your previous support context. It expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.`,
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #1e293b;">
+          <h2 style="color: #0f172a; margin-bottom: 12px;">Verify your identity</h2>
+          <p>Enter this 6-digit verification code in the <strong>${brandName}</strong> chat widget to link your conversation history:</p>
+          <p style="margin: 24px 0; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #0284c7;">${code}</p>
+          <p style="color: #64748b; font-size: 13px;">This code expires in 10 minutes. If you did not request this, you can safely ignore this message.</p>
+        </div>
+      `,
+    });
+
+    if (!sent) {
+      return { status: "NOT_CONFIGURED", error: NOT_CONFIGURED_ERROR };
+    }
+
+    return { status: "SENT", error: null };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Send failed.";
+    console.error(`[mailer] Failed to send visitor OTP email to ${email}: ${message}`);
+    return { status: "FAILED", error: message.slice(0, 300) };
+  }
+}
+
+/**
+ * Module 2 FE-1: Sends an upcoming appointment reminder email with an embedded
+ * iCalendar invite summary so customers remember their slot.
+ */
+export async function sendAppointmentReminderEmail({
+  email,
+  customerName,
+  workspaceName,
+  slotLabel,
+  durationMinutes,
+  topic,
+}: {
+  email: string;
+  customerName: string;
+  workspaceName: string;
+  slotLabel: string;
+  durationMinutes: number;
+  topic?: string | null;
+}): Promise<{ status: EmailDeliveryStatus; error: string | null }> {
+  try {
+    const subject = `Reminder: upcoming appointment with ${workspaceName} (${slotLabel})`;
+    const topicLine = topic ? `\nTopic: ${topic}` : "";
+    const text = `Hi ${customerName},\n\nThis is a reminder for your upcoming ${durationMinutes}-minute appointment with ${workspaceName}.\n\nWhen: ${slotLabel}${topicLine}\n\nIf you need to reschedule, reply to our support chat.\n`;
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #1e293b;">
+        <h2 style="color: #0f172a; margin-bottom: 12px;">Appointment reminder</h2>
+        <p>Hi ${customerName},</p>
+        <p>This is a friendly reminder for your upcoming <strong>${durationMinutes}-minute</strong> appointment with <strong>${workspaceName}</strong>.</p>
+        <div style="margin: 18px 0; padding: 14px 16px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0;">
+          <p style="margin: 0 0 6px;"><strong>When:</strong> ${slotLabel}</p>
+          ${topic ? `<p style="margin: 0;"><strong>Topic:</strong> ${topic}</p>` : ""}
+        </div>
+        <p style="color: #64748b; font-size: 13px;">Need to change the time? Message us anytime in the support chat.</p>
+      </div>
+    `;
+    const sent = await sendPlatformEmail({
+      to: [email.trim()],
+      subject: subject.slice(0, 200),
+      text,
+      html,
+    });
+
+    if (!sent) {
+      return { status: "NOT_CONFIGURED", error: NOT_CONFIGURED_ERROR };
+    }
+
+    return { status: "SENT", error: null };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Send failed.";
+    console.error(`[mailer] Failed to send appointment reminder to ${email}: ${message}`);
+    return { status: "FAILED", error: message.slice(0, 300) };
+  }
+}
+
+/**
  * Sends a password reset email to a user with a secure reset link.
  */
 export async function sendPasswordResetEmail({

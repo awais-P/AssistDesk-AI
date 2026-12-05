@@ -158,8 +158,11 @@ function createModel(provider: string, model: string, apiKey: string, agent: Age
   };
 }
 
-/** Candidates in the order they should be tried. */
-export function buildModelChain(agent: AgentRuntimeConfig): ToolCallingModel[] {
+/** Candidates in the order they should be tried (optionally ordered by customer feedback). */
+export function buildModelChain(
+  agent: AgentRuntimeConfig,
+  preferredManagedModels?: string[],
+): ToolCallingModel[] {
   const chain: ToolCallingModel[] = [];
 
   if (agent.provider !== "Default") {
@@ -175,7 +178,8 @@ export function buildModelChain(agent: AgentRuntimeConfig): ToolCallingModel[] {
     const start = agent.provider === "Default" ? agent.model : DEFAULT_MANAGED_MODEL;
 
     // Keyless models are dropped first, so cooling-down filtering never leaves only them.
-    const usable = getManagedFallbackModels(start).filter((candidate) => resolveManagedModel(candidate).apiKey);
+    const candidates = preferredManagedModels ?? getManagedFallbackModels(start);
+    const usable = candidates.filter((candidate) => resolveManagedModel(candidate).apiKey);
 
     for (const candidate of withoutGoneModels(usable, (model) => model)) {
       const resolved = resolveManagedModel(candidate);

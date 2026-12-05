@@ -292,10 +292,10 @@ Privacy: "Forget this customer" (M5) also deletes their leads. Deleting a single
 ## 9. Limitations and future work
 
 - Intent detection for the lead form is rule-based (AI-14). Since Module 2, agents with actions can also capture leads themselves with the `capture_lead` action.
-- There is no API-key API for external systems yet (Module 11). Webhooks and CSV cover FE-4 today.
-- Email notifications need platform SMTP (`ASSISTDESK_SMTP_*`).
+- Public REST endpoints (`GET`/`POST /api/v1/leads`) with scoped `ad_live_…` keys and a HubSpot connector are now in Module 11 alongside webhooks and CSV export; two-way HubSpot → AssistDesk sync remains open.
+- Email notifications need platform SMTP (`ASSISTDESK_SMTP_*`) or `BREVO_API_KEY`.
 - The webhook DNS-rebinding window is shared with SEC-28 (SEC-33).
-- Status counts are workspace totals (UI-41).
+- Status counts follow the active search/filter selection (`UI-41`).
 - Parallel-request behaviour was verified only sequentially: the PGlite test DB cannot run concurrent connections (OPS-10).
 
 ## 10. File map

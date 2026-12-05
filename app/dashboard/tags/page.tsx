@@ -1,8 +1,8 @@
+import { can } from "@/src/lib/permissions";
 import { redirect } from "next/navigation";
 import { TagsWorkspace } from "@/src/components/dashboard/tags-workspace";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole } from "@/src/lib/rbac";
 
 export default async function TagsPage() {
   const session = await getCurrentSession();
@@ -39,7 +39,7 @@ export default async function TagsPage() {
         color: tag.color,
         ticketCount: tag._count.ticketTags,
       }))}
-      canDelete={hasRole(session.user.role, "MANAGER")}
+      canDelete={can(session.user, "chatbots.manage")}
     />
   );
 }

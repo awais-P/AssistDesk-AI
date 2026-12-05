@@ -161,6 +161,7 @@ model User {
   fullName                   String
   username                   String       @unique
   email                      String       @unique
+  avatarUrl                  String?
   passwordHash               String?
   role                       UserRole     @default(ADMIN)
   isActive                   Boolean      @default(true)
@@ -171,6 +172,7 @@ model User {
   passwordResetToken         String?      @unique
   passwordResetExpiresAt     DateTime?
   lastSeenAt                 DateTime?
+  skills                     String[]     @default([])
   mustChangePassword         Boolean      @default(false)
   createdAt                  DateTime     @default(now())
   updatedAt                  DateTime     @updatedAt
@@ -344,6 +346,7 @@ model KnowledgeSource {
   fileName        String?
   mimeType        String?
   storagePath     String?
+  storageUrl      String?
   fileSize        Int?
   rawText         String?
   crawlMode       String              @default("SINGLE")
@@ -527,7 +530,11 @@ model WorkspaceSetting {
   escalationRoutingUserIds     String[]  @default([])
   escalationRoutingOnlineOnly  Boolean   @default(true)
   escalationLastRoutedUserId   String?
+  escalationSkillRules         Json?
+  appointmentReminderMinutes   Int       @default(60)
   promptsSeeded                Boolean   @default(false)
+  /// Module 11: optional retention window (days) for AuditLog rows; null keeps forever.
+  auditRetentionDays           Int?
   createdAt                    DateTime  @default(now())
   updatedAt                    DateTime  @updatedAt
   workspace                    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -562,6 +569,15 @@ model ChatSession {
   visitorId              String?
   /// Module 8: lead form state in this conversation: PROMPTED | CAPTURED | SKIPPED.
   leadState              String?
+  teamReadAt             DateTime?
+  visitorReadAt          DateTime?
+  visitorLastSeenAt      DateTime?
+  identityVerifiedAt     DateTime?
+  pendingVerifyContactId String?
+  pendingVerifyEmail     String?
+  verifyCodeHash         String?
+  verifyCodeExpiresAt    DateTime?
+  verifyAttempts         Int               @default(0)
   createdAt              DateTime          @default(now())
   updatedAt              DateTime          @updatedAt
   workspace              Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -584,6 +600,7 @@ model ChatSession {
   @@index([workspaceId, status, lastActivityAt])
   @@index([workspaceId, startedAt])
   @@index([workspaceId, status, updatedAt])
+  @@index([workspaceId, visitorLastSeenAt])
 }
 
 model ChatMessage {
@@ -1099,6 +1116,7 @@ model Appointment {
   notes           String?
   /// AI | TEAM
   createdBy       String       @default("AI")
+  reminderSentAt  DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -1106,6 +1124,7 @@ model Appointment {
   session         ChatSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, startsAt])
+  @@index([status, startsAt, reminderSentAt])
   @@index([contactId])
 }
 

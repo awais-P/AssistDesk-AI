@@ -92,15 +92,22 @@ const ownerEmail = `owner.${RUN}@example.com`;
 const weak = await call("/api/auth/signup", { method: "POST", body: { fullName: "Weak", email: `weak.${RUN}@example.com`, password: "123" }, ip: "198.51.100.3" });
 check("signup rejects a weak password", weak.status === 400, weak.data.error);
 const signup = await call("/api/auth/signup", { method: "POST", body: { fullName: "Verify Owner", email: ownerEmail, password: "Verify-Pass-2026" }, ip: "198.51.100.4" });
-const O = cookieOf(signup);
-check("signup creates a workspace and signs in", signup.status === 200 && O && signup.data.redirectTo === "/setup", JSON.stringify(signup.data));
+check(
+  "signup creates a workspace and requires verification before issuing a session",
+  signup.status === 200 && !cookieOf(signup) && signup.data.requiresVerification === true && String(signup.data.redirectTo).startsWith("/verify-email"),
+  JSON.stringify(signup.data),
+);
 const dup = await call("/api/auth/signup", { method: "POST", body: { fullName: "Dup", email: ownerEmail, password: "Verify-Pass-2026" }, ip: "198.51.100.5" });
 check("duplicate signup is refused", dup.status === 409, dup.status);
+await q(`update "User" set "isEmailVerified" = true, "emailVerified" = now(), "emailVerificationToken" = null, "emailVerificationExpiresAt" = null where email=$1`, [ownerEmail]);
+const ownerLogin = await login(ownerEmail, "Verify-Pass-2026", "198.51.100.41");
+const O = ownerLogin.cookie;
+check("verified owner signs in", ownerLogin.response.status === 200 && Boolean(O), ownerLogin.response.status);
 const [ownerRow] = await q(`select u.role, u."passwordHash", u."workspaceId" from "User" u where email=$1`, [ownerEmail]);
 check("new user is the workspace OWNER", ownerRow?.role === "OWNER", ownerRow?.role);
 check("password stored as a hash (not plaintext)", ownerRow && !ownerRow.passwordHash.includes("Verify-Pass") && ownerRow.passwordHash.length > 30, ownerRow?.passwordHash.slice(0, 7));
 const [sessionRow] = await q(`select token from "Session" s join "User" u on u.id=s."userId" where u.email=$1 limit 1`, [ownerEmail]);
-check("session token stored hashed", sessionRow && !O.includes(sessionRow.token), "cookie value ≠ stored hash");
+check("session token stored hashed", Boolean(sessionRow && O && !O.includes(sessionRow.token)), "cookie value ≠ stored hash");
 
 const pwBad = await call("/api/profile/password", { method: "PATCH", cookie: O, body: { currentPassword: "nope-nope-nope", newPassword: "Verify-Pass-2027" } });
 check("password change needs the current password", pwBad.status >= 400, pwBad.status);
@@ -110,14 +117,18 @@ const relog = await login(ownerEmail, "Verify-Pass-2027", "198.51.100.6");
 check("sign in with the new password", relog.response.status === 200, relog.response.status);
 const O2 = relog.cookie;
 
-const invite = await call("/api/users", { method: "POST", cookie: O2, body: { emails: [`agent.${RUN}@example.com`], role: "AGENT" } });
+const agentEmail = `agent.${RUN}@example.com`;
+const invite = await call("/api/users", { method: "POST", cookie: O2, body: { emails: [agentEmail], role: "AGENT" } });
 const agentUser = invite.data.users?.[0];
 check("owner invites an Agent with a one-time temporary password", invite.status === 200 && agentUser?.temporaryPassword, invite.status);
-const agentLogin = await login(`agent.${RUN}@example.com`, agentUser?.temporaryPassword ?? "", "198.51.100.7");
+const unverifiedAgent = await login(agentEmail, agentUser?.temporaryPassword ?? "", "198.51.100.7");
+check("unverified invited agent is refused before verifying email", unverifiedAgent.response.status === 403 && unverifiedAgent.response.data?.unverified === true, unverifiedAgent.response.status);
+await q(`update "User" set "isEmailVerified" = true, "emailVerified" = now(), "emailVerificationToken" = null, "emailVerificationExpiresAt" = null where email=$1`, [agentEmail]);
+const agentLogin = await login(agentEmail, agentUser?.temporaryPassword ?? "", "198.51.100.8");
 const G = agentLogin.cookie;
 check("invited agent must change the temporary password", agentLogin.response.status === 200 && /password/i.test(JSON.stringify(agentLogin.response.data)), JSON.stringify(agentLogin.response.data));
 for (const [path, method, body] of [
-  ["/api/ai-agents", "POST", { name: "x", provider: "Default", model: "groq/llama-3.3-70b-versatile" }],
+  ["/api/ai-agents", "POST", { name: "x", provider: "Default", model: "groq/qwen/qwen3.8-27b" }],
   ["/api/settings", "PATCH", { workspaceName: "Hacked", supportEmail: "x@example.com" }],
   ["/api/tools", "GET", undefined],
   ["/api/users", "POST", { emails: ["x@example.com"], role: "ADMIN" }],
@@ -134,7 +145,7 @@ section("API-02 Assistant creation & channels (M1)");
 const agentCreate = await call("/api/ai-agents", {
   method: "POST",
   cookie: A,
-  body: { name: `Verify Agent ${RUN}`, provider: "Default", model: "groq/llama-3.3-70b-versatile", systemPrompt: "You are the AssistDesk demo store assistant. Be brief.", tone: "Friendly", responseLength: "Short", status: "ACTIVE", temperature: 0.3, confidenceThreshold: 0.3, maxTokens: 400 },
+  body: { name: `Verify Agent ${RUN}`, provider: "Default", model: "groq/qwen/qwen3.8-27b", systemPrompt: "You are the AssistDesk demo store assistant. Be brief.", tone: "Friendly", responseLength: "Short", status: "ACTIVE", temperature: 0.3, confidenceThreshold: 0.3, maxTokens: 400 },
 });
 const agentId = agentCreate.data.agent?.id;
 check("create an AI agent (tone, length, model)", agentCreate.status === 200 && agentId, agentCreate.status + " " + (agentCreate.data.error ?? ""));
@@ -455,7 +466,12 @@ for (const path of [
   check(`page ${path}`, response.status === 200 && !broken, `${response.status}${broken ? " (error text in page)" : ""}`);
 }
 const anon = await fetch(`${BASE}/dashboard`, { redirect: "manual" });
-check("dashboard redirects anonymous visitors to login", anon.status >= 300 && anon.status < 400, anon.status);
+const anonLocation = anon.headers.get("location") ?? "";
+const anonText = await anon.text();
+const anonRedirects =
+  (anon.status >= 300 && anon.status < 400 && anonLocation.includes("/login")) ||
+  (anon.status === 200 && anonText.includes("NEXT_REDIRECT") && anonText.includes("/login") && !anonText.includes("Sign out"));
+check("dashboard redirects anonymous visitors to login", anonRedirects, `${anon.status}${anonLocation ? ` -> ${anonLocation}` : " (streamed NEXT_REDIRECT -> /login)"}`);
 
 // ---------------------------------------------------------------- summary
 receiver.close();

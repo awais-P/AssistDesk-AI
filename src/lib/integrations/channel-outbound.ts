@@ -4,6 +4,7 @@ import { signUploadUrl } from "../uploads";
 import { readIntegrationConfig } from "./config";
 import { postSlackMessage } from "./slack";
 import { sendWhatsAppText } from "./whatsapp";
+import { type OutboundAttachmentItem, deliverWhatsAppAttachments } from "./whatsapp-media";
 
 export type ChannelDeliveryResult = {
   status: "SENT" | "FAILED" | "NOT_APPLICABLE";
@@ -35,7 +36,7 @@ export function withAttachmentLinks(content: string, attachments: Array<{ url: s
 export async function deliverAgentMessageToChannel(
   sessionId: string,
   rawContent: string,
-  attachments: Array<{ url: string; name: string }> = [],
+  attachments: OutboundAttachmentItem[] = [],
 ): Promise<ChannelDeliveryResult> {
   const content = withAttachmentLinks(rawContent, attachments);
   const chatSession = await prisma.chatSession.findUnique({
@@ -70,12 +71,23 @@ export async function deliverAgentMessageToChannel(
     if (integration.type === "WHATSAPP") {
       const config = readIntegrationConfig("WHATSAPP", integration.config);
 
-      await sendWhatsAppText({
-        accessToken: config.accessToken,
-        phoneNumberId: config.phoneNumberId,
-        to: chatSession.externalId,
-        text: content,
-      });
+      if (attachments.length > 0) {
+        await deliverWhatsAppAttachments({
+          accessToken: config.accessToken,
+          phoneNumberId: config.phoneNumberId,
+          to: chatSession.externalId,
+          rawContent,
+          attachments,
+        });
+      } else {
+        await sendWhatsAppText({
+          accessToken: config.accessToken,
+          phoneNumberId: config.phoneNumberId,
+          to: chatSession.externalId,
+          text: content,
+        });
+      }
+
       return { status: "SENT", error: null };
     }
   } catch (error) {

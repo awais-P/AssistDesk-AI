@@ -1,7 +1,7 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { MAX_ATTEMPTS, attemptDelivery } from "@/src/lib/webhooks";
 
 type RetryRouteContext = {
@@ -18,7 +18,7 @@ export async function POST(_request: Request, context: RetryRouteContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;

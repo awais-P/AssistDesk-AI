@@ -35,6 +35,7 @@ export default async function DashboardLayout({
                 fullName: session.user.fullName,
                 email: session.user.email,
                 role: session.user.role,
+                avatarUrl: session.user.avatarUrl,
               }}
             />
             <main className="min-w-0 bg-black">

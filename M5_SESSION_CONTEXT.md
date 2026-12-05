@@ -365,12 +365,12 @@ The widget shows the server's "please wait N seconds" message and disables Send 
 
 ## 14. Limitations and future work
 
-- **Voice** channel (Module 3): only the policy exists. It needs a Deepgram/Vapi adapter calling the same pipeline.
+- ~~Voice channel~~ implemented in Module 6 using Deepgram STT/TTS over the same conversation pipeline.
 - **Multi-instance real time:** the event bus is per instance, and other instances fall back to 2 s polling. Swap `realtime.ts` for Redis or Postgres `LISTEN/NOTIFY` when scaling out.
-- **Unverified web identity:** mitigated by redaction and labelling. Stronger verification (email OTP before linking) is future work.
+- **Unverified web identity:** mitigated by redaction and labelling. Stronger verification (email OTP before linking) is future work (`SEC-31`).
 - Email sender addresses are trusted as-is (no SPF/DKIM check). AI replies still go only to the real address.
 - A contact's first browser is the "trusted" one. A customer on a second device is treated as unverified until they use WhatsApp, Slack or email.
-- The Contacts list shows anonymous visitors too (there is no "hide anonymous" filter yet), and memory can be edited by any team role.
+- Contacts has a `Hide anonymous visitors` toggle (`UI-39`), and editing a customer's long-term AI memory is restricted to `MANAGER` and above (`SEC-32`).
 
 ## 15. File map
 

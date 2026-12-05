@@ -1,14 +1,15 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { loadAppointmentSettings } from "@/src/lib/tools/appointments";
+import { REMINDER_MINUTES_OPTIONS } from "@/src/lib/tools/appointments-math";
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const SLOT_OPTIONS = [15, 20, 30, 45, 60, 90, 120];
 
-/** Module 2 FE-1: business hours and slot length the AI books appointments in. */
+/** Module 2 FE-1: business hours, slot length and reminder emails for appointments. */
 export async function PUT(request: Request) {
   const session = await getCurrentSession();
 
@@ -16,18 +17,38 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;
   }
 
-  const body = (await request.json().catch(() => ({}))) as { slotMinutes?: unknown; daysAhead?: unknown; days?: unknown; start?: unknown; end?: unknown };
+  const body = (await request.json().catch(() => ({}))) as {
+    slotMinutes?: unknown;
+    daysAhead?: unknown;
+    days?: unknown;
+    start?: unknown;
+    end?: unknown;
+    reminderMinutes?: unknown;
+  };
   const slotMinutes = Number(body.slotMinutes);
   const daysAhead = Number(body.daysAhead);
   const days = Array.isArray(body.days) ? [...new Set(body.days.map(Number))].filter((day) => Number.isInteger(day) && day >= 1 && day <= 7).sort() : [];
   const start = typeof body.start === "string" ? body.start : "";
   const end = typeof body.end === "string" ? body.end : "";
+  const reminderMinutes =
+    body.reminderMinutes === undefined ? undefined : Number(body.reminderMinutes);
+
+  if (
+    reminderMinutes !== undefined &&
+    (!Number.isInteger(reminderMinutes) ||
+      !(REMINDER_MINUTES_OPTIONS as readonly number[]).includes(reminderMinutes))
+  ) {
+    return NextResponse.json(
+      { error: `Reminder time must be one of ${REMINDER_MINUTES_OPTIONS.join(", ")} minutes.` },
+      { status: 400 },
+    );
+  }
 
   if (!SLOT_OPTIONS.includes(slotMinutes)) {
     return NextResponse.json({ error: `Slot length must be one of ${SLOT_OPTIONS.join(", ")} minutes.` }, { status: 400 });
@@ -55,8 +76,19 @@ export async function PUT(request: Request) {
   const hours = { days, start, end } as unknown as Prisma.InputJsonValue;
   await prisma.workspaceSetting.upsert({
     where: { workspaceId: session.user.workspaceId },
-    update: { appointmentSlotMinutes: slotMinutes, appointmentDaysAhead: daysAhead, appointmentHours: hours },
-    create: { workspaceId: session.user.workspaceId, appointmentSlotMinutes: slotMinutes, appointmentDaysAhead: daysAhead, appointmentHours: hours },
+    update: {
+      appointmentSlotMinutes: slotMinutes,
+      appointmentDaysAhead: daysAhead,
+      appointmentHours: hours,
+      ...(reminderMinutes !== undefined ? { appointmentReminderMinutes: reminderMinutes } : {}),
+    },
+    create: {
+      workspaceId: session.user.workspaceId,
+      appointmentSlotMinutes: slotMinutes,
+      appointmentDaysAhead: daysAhead,
+      appointmentHours: hours,
+      ...(reminderMinutes !== undefined ? { appointmentReminderMinutes: reminderMinutes } : {}),
+    },
   });
 
   return NextResponse.json({ settings: await loadAppointmentSettings(session.user.workspaceId) });

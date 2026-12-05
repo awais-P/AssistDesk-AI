@@ -47,7 +47,42 @@ export const OPENAPI_SPEC = {
         responses: { "201": { description: "The ticket, after the same automations as any new ticket" }, "400": { description: "Invalid input" } },
       },
     },
-    "/tickets/{id}": { get: { summary: "A ticket with its messages (tickets:read)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Ticket" }, "404": { description: "Not in this workspace" } } } },
+    "/tickets/{id}": {
+      get: { summary: "A ticket with its messages (tickets:read)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Ticket" }, "404": { description: "Not in this workspace" } } },
+      patch: {
+        summary: "Update ticket status, priority, or append a reply (tickets:write)",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { type: "object", properties: { status: { enum: ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] }, priority: { enum: ["LOW", "MEDIUM", "HIGH", "URGENT"] }, reply: { type: "string" } } } } },
+        },
+        responses: { "200": { description: "Updated ticket" }, "404": { description: "Not found" } },
+      },
+    },
+    "/knowledge": {
+      get: { summary: "List knowledge sources (knowledge:read)", parameters: page, responses: listResponse("Knowledge sources") },
+      post: {
+        summary: "Create a TEXT or URL knowledge source (knowledge:write)",
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { type: "object", required: ["title"], properties: { title: { type: "string" }, type: { enum: ["TEXT", "URL"] }, content: { type: "string" }, url: { type: "string" }, crawl_mode: { enum: ["SINGLE", "CRAWL"] }, max_pages: { type: "integer" } } } } },
+        },
+        responses: { "201": { description: "Created knowledge source" } },
+      },
+    },
+    "/knowledge/{id}": {
+      get: { summary: "Get one knowledge source (knowledge:read)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Knowledge source" }, "404": { description: "Not found" } } },
+      patch: { summary: "Update or re-index a knowledge source (knowledge:write)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Updated knowledge source" } } },
+      delete: { summary: "Delete a knowledge source and its vectors (knowledge:write)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Deleted" } } },
+    },
+    "/webhooks": {
+      get: { summary: "List outgoing webhooks (webhooks:read)", responses: { "200": { description: "Webhooks list" } } },
+      post: { summary: "Create an outgoing webhook (webhooks:write)", responses: { "201": { description: "Created webhook + one-time secret" } } },
+    },
+    "/webhooks/{id}": {
+      patch: { summary: "Update an outgoing webhook (webhooks:write)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Updated webhook" } } },
+      delete: { summary: "Delete an outgoing webhook (webhooks:write)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Deleted" } } },
+    },
     "/contacts": {
       get: { summary: "List customers (contacts:read)", parameters: [...page, { name: "email", in: "query", schema: { type: "string" } }], responses: listResponse("Customers, most recently seen first") },
       post: { summary: "Create or update a customer by email or phone (contacts:write)", requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { email: { type: "string" }, phone: { type: "string" }, name: { type: "string" } } } } } }, responses: { "201": { description: "The customer" } } },

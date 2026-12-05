@@ -1,4 +1,4 @@
-import { requireRole } from "@/src/lib/rbac";
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { ensureAgentAutomationDefaults } from "@/src/lib/agent-automations";
 import { getCurrentSession } from "@/src/lib/auth";
@@ -64,7 +64,7 @@ export async function POST(
   }
 
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
 
 
   if (forbidden) {

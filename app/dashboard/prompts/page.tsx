@@ -1,9 +1,9 @@
+import { can } from "@/src/lib/permissions";
 import { redirect } from "next/navigation";
 import { PromptsWorkspace } from "@/src/components/dashboard/prompts-workspace";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
 import { defaultPromptTemplates } from "@/src/lib/prompt-templates";
-import { hasRole } from "@/src/lib/rbac";
 
 export default async function PromptsPage() {
   const session = await getCurrentSession();
@@ -59,7 +59,7 @@ export default async function PromptsPage() {
         createdAt: prompt.createdAt.toISOString(),
         updatedAt: prompt.updatedAt.toISOString(),
       }))}
-      canEdit={hasRole(session.user.role, "MANAGER")}
+      canEdit={can(session.user, "agents.manage")}
     />
   );
 }

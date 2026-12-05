@@ -1,9 +1,9 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { MAX_INTENT_RULES, parseIntentRules } from "@/src/lib/agent-engine/intent-rules";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { BUILT_IN_BY_KEY } from "@/src/lib/tools/builtin-tools";
 import { ensureBuiltInTools } from "@/src/lib/tools/registry";
 import { sortTools } from "@/src/lib/tools/tool-admin";
@@ -61,7 +61,7 @@ export async function GET(_request: Request, context: AgentToolsContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
 
   if (forbidden) {
     return forbidden;
@@ -93,7 +93,7 @@ export async function PUT(request: Request, context: AgentToolsContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
 
   if (forbidden) {
     return forbidden;

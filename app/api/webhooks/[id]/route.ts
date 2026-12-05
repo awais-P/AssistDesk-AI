@@ -1,8 +1,8 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { auditUser } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { loadEndpoint, parseEvents, serializeEndpoint } from "@/src/lib/webhook-admin";
 import { WEBHOOK_EVENTS, validateWebhookUrl } from "@/src/lib/webhooks";
 
@@ -19,7 +19,7 @@ async function authorize() {
     return { error: NextResponse.json({ error: "Unauthorized." }, { status: 401 }) };
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
   return forbidden ? { error: forbidden } : { session };
 }
 

@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { SettingsWorkspace } from "@/src/components/dashboard/settings-workspace";
 import { getCurrentSession } from "@/src/lib/auth";
+import { can } from "@/src/lib/permissions";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole, roleDescriptions, type WorkspaceRole } from "@/src/lib/rbac";
+import { roleDescriptions, type WorkspaceRole } from "@/src/lib/rbac";
 
 const DEFAULT_TIMEZONE = "Asia/Karachi";
 
@@ -51,7 +52,7 @@ export default async function SettingsPage() {
 
   return (
     <SettingsWorkspace
-      canEdit={hasRole(role, "ADMIN")}
+      canEdit={can(session.user, "settings.manage")}
       initialWorkspace={{
         name: workspace.name,
         supportEmail: workspace.supportEmail || session.user.email,
@@ -61,6 +62,7 @@ export default async function SettingsPage() {
         supportSignature:
           settings?.supportSignature || "Best regards,\nAssistDesk Support Team",
         crossChannelMemory: settings?.crossChannelMemory ?? true,
+        auditRetentionDays: settings?.auditRetentionDays ?? null,
       }}
       workspaceInfo={{
         slug: workspace.slug,

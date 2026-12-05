@@ -18,6 +18,14 @@ Entry template:
 
 ---
 
+## 2026-12-06 — Free plan: the AI can open tickets from chat
+**Module:** M3, M2   **Author:** Claude (with Muhammad Awais)
+**Files:** `src/lib/tools/registry.ts` (`FREE_PLAN_TOOL_KEYS`), `src/lib/billing-plans.ts`, `src/components/dashboard/plan-feature-notice.tsx`; tests UT-87.01, IT-42.01
+
+**Updated:** on the Free plan the agent keeps the three ticket actions (`create_ticket`, `create_sales_ticket`, `lookup_ticket_status`), so a customer who orders or asks for something gets a ticket reference and later the team's reply. All other AI actions (bookings, store look-ups, refunds, the workspace's own tools) still need a paid plan. The plan's feature list and the upgrade notice say so. Tests: unit and integration (required features, tools, billing) pass.
+
+---
+
 ## 2026-12-06 — The six required features from the 5 Dec QA list
 **Module:** M3, M7, M5, M8, M2, M9   **Author:** Claude (with Muhammad Awais)
 **Files (main ones):** `src/lib/billing-plans.ts`, `src/lib/billing.ts`, `src/lib/knowledge-indexing.ts`, `src/lib/tools/registry.ts`, `src/lib/escalation.ts`, `app/api/billing/plan/route.ts`, `src/components/dashboard/plan-feature-notice.tsx`; `src/lib/session-lifecycle.ts`, `app/api/chat-sessions/[id]/messages/route.ts`, `src/lib/refunds.ts`, `src/components/widget/chatbot-widget-client.tsx`, `src/components/dashboard/chats-workspace.tsx`; `src/lib/live-stamp.ts`, `src/lib/use-live-refresh.ts`, `app/api/live/route.ts`; `src/lib/conversation-topic.ts`; `src/lib/lead-detection.ts`, `src/lib/lead-detection-settings.ts`, `src/lib/leads.ts`, `src/lib/lead-form.ts`, `src/lib/agent-automations.ts`, `app/api/ai-agents/[id]/automations/route.ts`; `src/lib/ticket-chat.ts`, `src/lib/tools/builtin-tools.ts`, `app/api/tickets/[id]/messages/route.ts`, `src/components/dashboard/ticket-detail-workspace.tsx`; migrations `20261206120000_chat_message_author_avatar`, `20261206130000_chat_session_topic`, `20261206140000_ticket_chat_session`; tests UT-87, IT-42

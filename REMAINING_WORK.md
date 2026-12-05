@@ -101,7 +101,7 @@
 - [x] **Order placements & customer data indexing**: Connected `create_sales_ticket` chat order capture with `resolveContact` unified Contact indexing (external e-commerce store sync remains tracked in Missing Features below).
 
 ### Required Missing Features (all done 6 Dec; details in CHANGELOG "2026-12-06 — The six required features")
-- [x] **Strict Free tier limits**: 1 assistant, 1 knowledge source of up to 2,000 words, no AI actions, no escalations (`billing-plans.ts`, `billing.ts`, `knowledge-indexing.ts`, `loadAgentToolset`, `escalation.ts`), with notices on the affected pages.
+- [x] **Strict Free tier limits**: 1 assistant, 1 knowledge source of up to 2,000 words, no AI actions except the ticket ones (open a ticket from chat, look up its status), no escalations (`billing-plans.ts`, `billing.ts`, `knowledge-indexing.ts`, `loadAgentToolset`, `escalation.ts`), with notices on the affected pages.
 - [x] **Human agent avatars in Chat**: stored on each team message (`ChatMessage.authorAvatarUrl`) and shown in the widget and `/dashboard/chats`.
 - [x] **Active hydration / live auto-refresh**: Tickets, ticket page, Leads, Contacts, Appointments, Refunds, Logs and Overview refresh when their data changes (`/api/live` fingerprints, `useLiveRefresh`); Escalations and Chats already did.
 - [x] **Active topic/context refresh on topic shift**: `ChatSession.topic` set and changed by a background AI check; a change is on the timeline and refreshes the summary and customer memory (`conversation-topic.ts`).

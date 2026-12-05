@@ -122,6 +122,13 @@ export function toRuntimeTool(
   };
 }
 
+/**
+ * Free plan (Module 3): no AI actions, except the ones that open a ticket from chat and
+ * tell the customer its status, so a customer who orders or asks for something still
+ * gets a ticket reference and the team's reply (required feature, 6 Dec).
+ */
+export const FREE_PLAN_TOOL_KEYS = new Set(["create_ticket", "create_sales_ticket", "lookup_ticket_status"]);
+
 /** The tools an agent may call right now (agent switch on, bound, tool enabled). */
 export async function loadAgentToolset(workspaceId: string, agentId: string) {
   const agent = await prisma.aIAgent.findFirst({
@@ -135,10 +142,11 @@ export async function loadAgentToolset(workspaceId: string, agentId: string) {
     },
   });
 
-  // Module 3: the Free plan has no AI actions.
-  if (!agent?.toolsEnabled || !(await planIncludes(workspaceId, "actions"))) {
+  if (!agent?.toolsEnabled) {
     return { tools: [] as RuntimeTool[], settings: null };
   }
+
+  const allActions = await planIncludes(workspaceId, "actions");
 
   const shopifyConnected = agent.toolBindings.some((binding) => binding.tool.builtInKey === "shopify_order_status")
     ? (await prisma.connector.count({ where: { workspaceId, provider: "SHOPIFY", status: "CONNECTED" } })) > 0
@@ -152,6 +160,8 @@ export async function loadAgentToolset(workspaceId: string, agentId: string) {
   const tools = agent.toolBindings
     .map((binding) => binding.tool)
     .filter((tool) => tool.isEnabled)
+    // Free plan: only the ticket actions.
+    .filter((tool) => allActions || (tool.builtInKey !== null && FREE_PLAN_TOOL_KEYS.has(tool.builtInKey)))
     // Module 11: the Shopify action only exists while a store is connected.
     .filter((tool) => tool.builtInKey !== "shopify_order_status" || shopifyConnected)
     .map((tool) => toRuntimeTool(tool, { salesTicketParameters }))

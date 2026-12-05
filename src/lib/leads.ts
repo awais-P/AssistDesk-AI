@@ -1,5 +1,9 @@
 import { after } from "next/server";
 import type { LeadStatus, Prisma } from "@/app/generated/prisma/client";
+import {
+  findActiveSessionEscalationAssignee,
+  syncAssignmentFromLead,
+} from "./assignment-sync";
 import { resolveContact } from "./contacts";
 import { type ChannelKind } from "./identity";
 import {
@@ -167,6 +171,8 @@ export type CaptureLeadInput = {
   actorName?: string | null;
   /** The website visitor's browser id, when the lead comes from the widget. */
   visitorId?: string | null;
+  /** SEC-31: hold contact/email linking on the ChatSession until email OTP is verified. */
+  deferIdentityLink?: boolean;
 };
 
 function describeSource(input: CaptureLeadInput, chatbotName?: string | null) {
@@ -195,7 +201,7 @@ export async function captureLead(input: CaptureLeadInput) {
   // Resolve by every identifier we have, including the visitor's browser id, so the
   // lead joins the customer record this browser already has (and keeps it verified).
   const contact =
-    values.email || values.phone || input.visitorId
+    !input.deferIdentityLink && (values.email || values.phone || input.visitorId)
       ? await resolveContact(
           workspaceId,
           { name: values.name, email: values.email, phone: values.phone, visitorId: input.visitorId ?? null },
@@ -208,8 +214,8 @@ export async function captureLead(input: CaptureLeadInput) {
 
   const matchers: Prisma.LeadWhereInput[] = [];
   if (contactId) matchers.push({ contactId });
-  if (values.email) matchers.push({ email: values.email });
-  if (values.phone) matchers.push({ phone: values.phone });
+  if (!input.deferIdentityLink && values.email) matchers.push({ email: values.email });
+  if (!input.deferIdentityLink && values.phone) matchers.push({ phone: values.phone });
 
   const existing = matchers.length
     ? await prisma.lead.findFirst({
@@ -251,6 +257,15 @@ export async function captureLead(input: CaptureLeadInput) {
     marketingConsent: merged.marketingConsent,
   });
 
+  const inheritedOwnerId =
+    input.ownerId ??
+    (input.sessionId
+      ? await findActiveSessionEscalationAssignee({
+          workspaceId,
+          sessionId: input.sessionId,
+        })
+      : null);
+
   const data = {
     name: merged.name,
     email: merged.email,
@@ -263,6 +278,7 @@ export async function captureLead(input: CaptureLeadInput) {
     chatbotId: input.chatbotId ?? existing?.chatbotId ?? null,
     sessionId: input.sessionId ?? existing?.sessionId ?? null,
     pageHost: input.pageHost ?? existing?.pageHost ?? null,
+    ...(existing && !existing.ownerId && inheritedOwnerId ? { ownerId: inheritedOwnerId } : {}),
     lastActivityAt: new Date(),
   };
 
@@ -274,7 +290,7 @@ export async function captureLead(input: CaptureLeadInput) {
           workspaceId,
           source: input.source,
           channel: input.channel,
-          ownerId: input.ownerId ?? null,
+          ownerId: inheritedOwnerId ?? null,
           intent: input.intentHint ? `Asked about ${input.intentHint}.` : null,
         },
         include: leadInclude,
@@ -305,9 +321,9 @@ export async function captureLead(input: CaptureLeadInput) {
       data: {
         leadState: "CAPTURED",
         ...(merged.name ? { customerName: merged.name } : {}),
-        ...(merged.email ? { customerEmail: merged.email } : {}),
-        ...(merged.phone ? { customerPhone: merged.phone } : {}),
-        ...(contactId ? { contactId } : {}),
+        ...(!input.deferIdentityLink && merged.email ? { customerEmail: merged.email } : {}),
+        ...(!input.deferIdentityLink && merged.phone ? { customerPhone: merged.phone } : {}),
+        ...(!input.deferIdentityLink && contactId ? { contactId } : {}),
       },
     });
     await recordSessionEvent({
@@ -507,6 +523,7 @@ type LeadDecisionSession = {
   customerEmail: string | null;
   customerPhone: string | null;
   visitorId?: string | null;
+  pendingVerifyContactId?: string | null;
 };
 
 export type LeadDecision =
@@ -600,6 +617,7 @@ export async function evaluateLeadCapture({
         visitorId: session.visitorId ?? null,
         pageHost,
         intentHint: intent,
+        deferIdentityLink: Boolean(session.pendingVerifyContactId),
       });
       return { action: "CAPTURED", ...result };
     }
@@ -641,6 +659,7 @@ export async function evaluateLeadCapture({
     visitorId: session.visitorId ?? null,
     pageHost,
     intentHint: intent,
+    deferIdentityLink: Boolean(session.pendingVerifyContactId),
   });
 
   return { action: "CAPTURED", ...result };
@@ -689,6 +708,14 @@ export async function updateLead(workspaceId: string, leadId: string, patch: Lea
   }
 
   if (patch.ownerId !== undefined && patch.ownerId !== existing.ownerId) {
+    if (patch.ownerId && lead.sessionId) {
+      await syncAssignmentFromLead({
+        workspaceId,
+        sessionId: lead.sessionId,
+        ownerId: patch.ownerId,
+      }).catch(() => undefined);
+    }
+
     await recordLeadEvent(
       workspaceId,
       leadId,

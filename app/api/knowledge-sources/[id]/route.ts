@@ -4,6 +4,14 @@ import { NextResponse } from "next/server";
 import { publicErrorMessage } from "@/src/lib/api-errors";
 import { getCurrentSession } from "@/src/lib/auth";
 import {
+  knowledgeSourceAgentInclude,
+  parseFormDataAgentIds,
+  parseJsonAgentIds,
+  syncKnowledgeSourceAgents,
+  validateWorkspaceAgents,
+  withSerializedKnowledgeAgents,
+} from "@/src/lib/knowledge-agents";
+import {
   deleteStoredKnowledgeFile,
   purgeKnowledgeSourceVectors,
   queueKnowledgeSourceProcessing,
@@ -33,36 +41,16 @@ function normalizeTextValue(value: FormDataEntryValue | string | null | undefine
   return trimmed ? trimmed : null;
 }
 
-async function validateAgent(workspaceId: string, agentId: string | null) {
-  if (!agentId) {
-    return;
-  }
-
-  const agent = await prisma.aIAgent.findFirst({
-    where: {
-      id: agentId,
-      workspaceId,
-    },
-    select: {
-      id: true,
-    },
-  });
-
-  if (!agent) {
-    throw new Error("Selected AI agent does not exist in this workspace.");
-  }
-}
-
 async function getWorkspaceSource(workspaceId: string, id: string) {
-  return prisma.knowledgeSource.findFirst({
+  const source = await prisma.knowledgeSource.findFirst({
     where: {
       id,
       workspaceId,
     },
-    include: {
-      agent: true,
-    },
+    include: knowledgeSourceAgentInclude,
   });
+
+  return source ? withSerializedKnowledgeAgents(source) : null;
 }
 
 export async function GET(
@@ -180,10 +168,16 @@ export async function PATCH(
     select: {
       id: true,
       type: true,
+      agentId: true,
       storagePath: true,
       storageUrl: true,
       fileName: true,
       mimeType: true,
+      agentLinks: {
+        select: {
+          agentId: true,
+        },
+      },
     },
   });
 
@@ -198,6 +192,13 @@ export async function PATCH(
     const data: Record<string, unknown> = {};
     let shouldQueue = false;
     let replacementFile: File | null = null;
+    let nextAgentIds: string[] | null = null;
+    const currentAgentIds = [
+      ...new Set([
+        ...existing.agentLinks.map((link) => link.agentId),
+        ...(existing.agentId ? [existing.agentId] : []),
+      ]),
+    ];
 
     if (isMultipartRequest(request)) {
       const formData = await request.formData();
@@ -223,8 +224,9 @@ export async function PATCH(
         data.mimeType = normalizeTextValue(formData.get("mimeType"));
       }
 
-      if (formData.has("agentId")) {
-        data.agentId = normalizeTextValue(formData.get("agentId"));
+      const parsedAgents = parseFormDataAgentIds(formData);
+      if (parsedAgents.provided) {
+        nextAgentIds = parsedAgents.agentIds;
       }
 
       if (typeof formData.get("status") === "string") {
@@ -254,12 +256,21 @@ export async function PATCH(
       if (typeof body.rawText === "string") data.rawText = body.rawText.trim() || null;
       if (typeof body.fileName === "string") data.fileName = body.fileName.trim() || null;
       if (typeof body.mimeType === "string") data.mimeType = body.mimeType.trim() || null;
-      if (typeof body.agentId !== "undefined") {
+
+      if (body.agentIds !== undefined) {
+        nextAgentIds = parseJsonAgentIds(body.agentIds).agentIds;
+      } else if (body.agentId !== undefined) {
         if (body.agentId !== null && typeof body.agentId !== "string") {
           return NextResponse.json({ error: "agentId must be an agent id or null." }, { status: 400 });
         }
-        data.agentId = body.agentId || null;
+        const trimmed = typeof body.agentId === "string" ? body.agentId.trim() : "";
+        nextAgentIds = trimmed ? [trimmed] : [];
+      } else if (typeof body.attachAgentId === "string" && body.attachAgentId.trim()) {
+        nextAgentIds = [...new Set([...currentAgentIds, body.attachAgentId.trim()])];
+      } else if (typeof body.detachAgentId === "string" && body.detachAgentId.trim()) {
+        nextAgentIds = currentAgentIds.filter((item) => item !== body.detachAgentId);
       }
+
       if (typeof body.status === "string") data.status = body.status.trim();
       if (typeof body.crawlMode === "string") {
         data.crawlMode = body.crawlMode === "CRAWL" ? "CRAWL" : "SINGLE";
@@ -286,7 +297,10 @@ export async function PATCH(
       );
     }
 
-    await validateAgent(session.user.workspaceId, (data.agentId as string | null) ?? null);
+    if (nextAgentIds !== null) {
+      await validateWorkspaceAgents(session.user.workspaceId, nextAgentIds);
+      data.agentId = nextAgentIds[0] ?? null;
+    }
 
     if (replacementFile) {
       const storedFile = await saveKnowledgeSourceFile({
@@ -328,15 +342,28 @@ export async function PATCH(
       data.status = "PENDING";
     }
 
-    const updated = await prisma.knowledgeSource.update({
-      where: {
-        id,
-      },
-      data,
-      include: {
-        agent: true,
-      },
-    });
+    if (Object.keys(data).length > 0) {
+      await prisma.knowledgeSource.update({
+        where: {
+          id,
+        },
+        data,
+        select: { id: true },
+      });
+    }
+
+    if (nextAgentIds !== null) {
+      await syncKnowledgeSourceAgents(id, nextAgentIds);
+    }
+
+    const updated = await getWorkspaceSource(session.user.workspaceId, id);
+
+    if (!updated) {
+      return NextResponse.json(
+        { error: "Knowledge source not found in this workspace." },
+        { status: 404 },
+      );
+    }
 
     if (shouldQueue) {
       queueKnowledgeSourceProcessing(updated.id);

@@ -1,10 +1,12 @@
 import { after } from "next/server";
+import { syncAssignmentFromTicket } from "./assignment-sync";
 import { aiReplyAllowed } from "./billing";
 import { checkTicketEscalation, findOpenEscalation } from "./escalation";
 import { createNotification } from "./notifications";
 import { ensureAgentAutomationDefaults } from "./agent-automations";
 import { describeBlockMatch, matchBlockList, parseBlockList } from "./ticket-rules";
 import { estimateTokenUsage, hydrateKnowledgeSources } from "./knowledge-runtime";
+import { mergeAgentKnowledgeSources } from "./knowledge-agents";
 import { type ConversationTurn, generateAgentReply, toRuntimeAgent } from "./llm-runtime";
 import { applyCannedVariables, formatTicketLabel } from "./canned-variables";
 import { sendTicketReplyEmail } from "./mailer";
@@ -134,17 +136,18 @@ async function resolveAssignedUser({
   currentAssigneeId: string | null;
   summary: string | null;
 }) {
-  const normalizedSummary = normalize(summary);
+  const rawSummary = (summary || "").trim();
 
-  if (normalizedSummary) {
+  if (rawSummary) {
     const matchingUser = await prisma.user.findFirst({
       where: {
         workspaceId,
         isActive: true,
         OR: [
-          { email: normalizedSummary },
-          { username: normalizedSummary },
-          { fullName: { equals: normalizedSummary, mode: "insensitive" } },
+          { id: rawSummary },
+          { email: { equals: rawSummary, mode: "insensitive" } },
+          { username: { equals: rawSummary, mode: "insensitive" } },
+          { fullName: { equals: rawSummary, mode: "insensitive" } },
         ],
       },
       select: {
@@ -211,11 +214,26 @@ const agentInclude = {
     where: { status: { not: "DELETED" as const } },
     orderBy: { createdAt: "desc" as const },
   },
+  knowledgeSourceLinks: {
+    where: { source: { status: { not: "DELETED" as const } } },
+    orderBy: { createdAt: "desc" as const },
+    include: { source: true },
+  },
 };
 
-/** The inbox's own active agent, else any active agent of the workspace. */
-export async function findTicketAgent(ticket: { workspaceId: string; inboxId: string | null }) {
-  return (
+/** Preferred active agent, else the inbox's active agent, else any active agent of the workspace. */
+export async function findTicketAgent(
+  ticket: { workspaceId: string; inboxId: string | null },
+  preferredAgentId?: string | null,
+) {
+  const agent =
+    (preferredAgentId
+      ? await prisma.aIAgent.findFirst({
+          where: { id: preferredAgentId, workspaceId: ticket.workspaceId, status: "ACTIVE" },
+          omit: { apiKey: false },
+          include: agentInclude,
+        })
+      : null) ||
     (ticket.inboxId
       ? await prisma.aIAgent.findFirst({
           where: { workspaceId: ticket.workspaceId, inboxId: ticket.inboxId, status: "ACTIVE" },
@@ -227,8 +245,17 @@ export async function findTicketAgent(ticket: { workspaceId: string; inboxId: st
       where: { workspaceId: ticket.workspaceId, status: "ACTIVE" },
       omit: { apiKey: false },
       include: agentInclude,
-    }))
-  );
+    }));
+
+  if (!agent) {
+    return null;
+  }
+
+  const { knowledgeSourceLinks, ...rest } = agent;
+  return {
+    ...rest,
+    knowledgeSources: mergeAgentKnowledgeSources(agent.knowledgeSources, knowledgeSourceLinks),
+  };
 }
 
 type TicketAgent = NonNullable<Awaited<ReturnType<typeof findTicketAgent>>>;
@@ -564,6 +591,10 @@ type IncomingTicketOptions = {
    * still run inside the request.
    */
   deferAiReply?: boolean;
+  /** Skip sending an automated ticket AI reply (e.g. tickets just created inside a live chat tool). */
+  skipAiReply?: boolean;
+  /** Prefer automations from the AI agent that created this ticket. */
+  preferredAgentId?: string | null;
 };
 
 export async function processIncomingTicket(ticketId: string, options: IncomingTicketOptions = {}) {
@@ -590,7 +621,7 @@ export async function processIncomingTicket(ticketId: string, options: IncomingT
   const emailBody = (firstMessage?.content ?? ticket.previewText ?? "").trim();
   // The subject counts once: many emails repeat it in the body.
   const escalationText = emailBody.toLowerCase().includes(ticket.subject.trim().toLowerCase()) ? emailBody : `${ticket.subject}. ${emailBody}`;
-  const agent = await findTicketAgent(ticket);
+  const agent = await findTicketAgent(ticket, options.preferredAgentId);
   const automations = agent ? await ensureAgentAutomationDefaults(ticket.workspaceId, agent.id) : [];
 
   // The block list runs first: a blocked ticket is closed and nothing else happens to it
@@ -615,6 +646,14 @@ export async function processIncomingTicket(ticketId: string, options: IncomingT
   }
 
   if (!agent) {
+    if (escalated?.assigneeId && !ticket.assigneeId) {
+      await prisma.ticket.update({
+        where: { id: ticket.id },
+        data: { assigneeId: escalated.assigneeId },
+        select: { id: true },
+      });
+    }
+
     await createAutomationLog({
       workspaceId: ticket.workspaceId,
       ticketId: ticket.id,
@@ -690,7 +729,8 @@ export async function processIncomingTicket(ticketId: string, options: IncomingT
     if (automation.key === "assign-to") {
       const assigneeId = await resolveAssignedUser({
         workspaceId: ticket.workspaceId,
-        currentAssigneeId: ticketUpdate.assigneeId ?? ticket.assigneeId,
+        currentAssigneeId:
+          ticketUpdate.assigneeId ?? ticket.assigneeId ?? escalated?.assigneeId ?? null,
         summary: automation.summary,
       });
 
@@ -714,6 +754,10 @@ export async function processIncomingTicket(ticketId: string, options: IncomingT
     }
 
     if (automation.key === "ai-response") {
+      if (options.skipAiReply) {
+        continue;
+      }
+
       if (escalated) {
         await createAutomationLog({
           workspaceId: ticket.workspaceId,
@@ -767,12 +811,26 @@ export async function processIncomingTicket(ticketId: string, options: IncomingT
     }
   }
 
+  // Keep ticket & routed escalation assignees in sync even if assign-to is disabled.
+  if (!ticketUpdate.assigneeId && !ticket.assigneeId && escalated?.assigneeId && !blocked) {
+    ticketUpdate.assigneeId = escalated.assigneeId;
+  }
+
   await prisma.ticket.update({
     where: {
       id: ticket.id,
     },
     data: ticketUpdate,
   });
+
+  if (ticketUpdate.assigneeId) {
+    await syncAssignmentFromTicket({
+      workspaceId: ticket.workspaceId,
+      ticketId: ticket.id,
+      assigneeId: ticketUpdate.assigneeId,
+      acceptOnAssign: false,
+    }).catch(() => undefined);
+  }
 
   // A blocked sender's ticket is closed and gets no AI reply.
   if (deferredReply && ticketUpdate.status !== "CLOSED") {

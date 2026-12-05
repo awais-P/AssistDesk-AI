@@ -147,6 +147,7 @@ export async function GET(_request: Request, context: ChatSessionContextRouteCon
           priority: escalation.priority,
           summary: escalation.summary,
           assignee: escalation.assignee,
+          assignees: escalation.assignees,
           slaDueAt: escalation.slaDueAt,
           slaBreached: escalation.slaBreached,
           createdAt: escalation.createdAt,

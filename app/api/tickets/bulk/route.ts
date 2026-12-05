@@ -1,5 +1,6 @@
 import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
+import { syncAssignmentFromTicket } from "@/src/lib/assignment-sync";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
 import { readJsonObject } from "@/src/lib/request-body";
@@ -192,6 +193,17 @@ export async function POST(request: Request) {
           ),
         }),
       ]);
+
+      await Promise.all(
+        affectedIds.map((ticketId) =>
+          syncAssignmentFromTicket({
+            workspaceId,
+            ticketId,
+            assigneeId,
+            acceptOnAssign: true,
+          }).catch(() => undefined),
+        ),
+      );
     }
 
     return NextResponse.json({ updated: affectedIds.length });

@@ -64,6 +64,7 @@ type SessionEscalation = {
   priority: string;
   summary: string | null;
   assignee: { id: string; fullName: string } | null;
+  assignees?: Array<{ id: string; fullName: string }>;
   slaDueAt: string | null;
   slaBreached: boolean;
   createdAt: string;
@@ -2510,6 +2511,14 @@ export function ChatsWorkspace({
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <ChannelBadge channel={session.channel} />
                       <StatusBadge status={session.status} />
+                      {session.assignee ? (
+                        <span
+                          className="inline-flex items-center rounded-full border border-white/10 bg-[#141414] px-2.5 py-0.5 text-[11px] font-medium text-slate-300"
+                          title={`Assigned to ${session.assignee.fullName}`}
+                        >
+                          {session.assignee.fullName}
+                        </span>
+                      ) : null}
                       {session.previousSessionId ? <ReturningBadge /> : null}
                       {session.contact && session.contact.sessionCount > 1 ? (
                         <span
@@ -2572,6 +2581,14 @@ export function ChatsWorkspace({
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <ChannelBadge channel={selectedSession.channel} />
                       <StatusBadge status={selectedSession.status} />
+                      {selectedSession.assignee ? (
+                        <span
+                          className="inline-flex items-center rounded-full border border-white/10 bg-[#141414] px-2.5 py-1 text-[11px] font-medium text-slate-200"
+                          title={`Assigned to ${selectedSession.assignee.fullName}`}
+                        >
+                          Assigned to {selectedSession.assignee.fullName}
+                        </span>
+                      ) : null}
                       {isClosed ? (
                         <span className="inline-flex items-center rounded-full border border-white/10 bg-[#111111] px-2.5 py-1 text-[11px] text-slate-400">
                           {endedLabel(selectedSession)}
@@ -2709,11 +2726,13 @@ export function ChatsWorkspace({
                       <p className="font-semibold text-amber-100">
                         Escalated · {escalation.triggerLabel} · {escalation.priority.toLowerCase()} priority
                         <span className="ml-2 font-normal text-slate-300">
-                          {escalation.assignee
-                            ? `${escalation.assignee.fullName} is handling this`
-                            : escalation.slaBreached
-                              ? "Waiting past the response time"
-                              : "Waiting for a team member"}
+                          {escalation.assignees && escalation.assignees.length > 1
+                            ? `${escalation.assignees.map((member) => member.fullName).join(", ")} are handling this`
+                            : escalation.assignee
+                              ? `${escalation.assignee.fullName} is handling this`
+                              : escalation.slaBreached
+                                ? "Waiting past the response time"
+                                : "Waiting for a team member"}
                         </span>
                       </p>
                       <div className="flex gap-2">

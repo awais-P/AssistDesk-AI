@@ -25,7 +25,10 @@ export function viewFilter(view: EscalationView, userId: string): Prisma.Escalat
     case "queue":
       return { status: "PENDING" };
     case "mine":
-      return { status: { in: ["PENDING", "ACCEPTED"] }, assigneeId: userId };
+      return {
+        status: { in: ["PENDING", "ACCEPTED"] },
+        OR: [{ assigneeId: userId }, { assigneeIds: { has: userId } }],
+      };
     case "in_progress":
       return { status: "ACCEPTED" };
     case "resolved":
@@ -48,8 +51,26 @@ export function customerLabel(row: Pick<Row, "session" | "ticket" | "contact">) 
   );
 }
 
-export function serializeEscalation(row: Row, now = new Date()) {
+export function serializeEscalation(
+  row: Row,
+  now = new Date(),
+  assigneeLookup?: Map<string, { id: string; fullName: string }>,
+) {
   const open = row.status !== "RESOLVED";
+  const allIds = Array.from(
+    new Set([
+      ...(row.assigneeId ? [row.assigneeId] : []),
+      ...(row.assigneeIds ?? []),
+    ]),
+  );
+  const assignees = allIds
+    .map(
+      (id) =>
+        assigneeLookup?.get(id) ??
+        (row.assignee?.id === id ? row.assignee : null),
+    )
+    .filter((entry): entry is { id: string; fullName: string } => Boolean(entry));
+
   return {
     id: row.id,
     status: row.status,
@@ -69,6 +90,7 @@ export function serializeEscalation(row: Row, now = new Date()) {
       : null,
     link: row.sessionId ? `/dashboard/chats?session=${row.sessionId}` : row.ticketId ? `/dashboard/tickets/${row.ticketId}` : null,
     assignee: row.assignee,
+    assignees,
     resolvedBy: row.resolvedBy,
     resolution: row.resolution,
     resolutionNote: row.resolutionNote,
@@ -102,8 +124,19 @@ export async function listEscalations({
     orderBy: view === "queue" ? [{ createdAt: "asc" }] : [{ createdAt: "desc" }],
     take,
   });
+  const allAssigneeIds = Array.from(
+    new Set(rows.flatMap((row) => row.assigneeIds ?? [])),
+  );
+  const resolvedUsers =
+    allAssigneeIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: allAssigneeIds } },
+          select: { id: true, fullName: true },
+        })
+      : [];
+  const assigneeLookup = new Map(resolvedUsers.map((user) => [user.id, user]));
   const now = new Date();
-  const items = rows.map((row) => serializeEscalation(row, now));
+  const items = rows.map((row) => serializeEscalation(row, now, assigneeLookup));
   const rank = { URGENT: 0, HIGH: 1, MEDIUM: 2, LOW: 3 } as const;
   return view === "queue" ? items.sort((a, b) => rank[a.priority] - rank[b.priority]) : items;
 }
@@ -173,7 +206,9 @@ export function escalationsToCsv(items: SerializedEscalation[]) {
       item.reason,
       item.priority,
       item.status,
-      item.assignee?.fullName ?? "",
+      item.assignees?.length
+        ? item.assignees.map((member) => member.fullName).join(", ")
+        : item.assignee?.fullName ?? "",
       item.acceptedAt ?? "",
       item.resolvedAt ?? "",
       item.resolution ?? "",

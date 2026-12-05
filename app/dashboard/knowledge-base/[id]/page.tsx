@@ -1,6 +1,7 @@
 import { can } from "@/src/lib/permissions";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentSession } from "@/src/lib/auth";
+import { knowledgeSourceAgentInclude, withSerializedKnowledgeAgents } from "@/src/lib/knowledge-agents";
 import { prisma } from "@/src/lib/prisma";
 import { KnowledgeSourceDetailWorkspace } from "@/src/components/dashboard/knowledge-source-detail-workspace";
 
@@ -32,44 +33,49 @@ export default async function KnowledgeSourceDetailPage({
 
   const { id } = await params;
   const { chunkPage } = await searchParams;
-  const source = await prisma.knowledgeSource.findFirst({
-    where: {
-      id,
-      workspaceId: session.user.workspaceId,
-    },
-    select: {
-      id: true,
-      title: true,
-      type: true,
-      status: true,
-      sourceUrl: true,
-      fileName: true,
-      mimeType: true,
-      fileSize: true,
-      rawText: true,
-      crawlMode: true,
-      maxPages: true,
-      pageCount: true,
-      chunkCount: true,
-      embeddingModel: true,
-      vectorStore: true,
-      vectorIndexedAt: true,
-      processingError: true,
-      createdAt: true,
-      updatedAt: true,
-      lastSyncedAt: true,
-      agent: {
-        select: {
-          id: true,
-          name: true,
-        },
+  const [rawSource, workspaceAgents] = await Promise.all([
+    prisma.knowledgeSource.findFirst({
+      where: {
+        id,
+        workspaceId: session.user.workspaceId,
       },
-    },
-  });
+      select: {
+        id: true,
+        title: true,
+        type: true,
+        status: true,
+        sourceUrl: true,
+        fileName: true,
+        mimeType: true,
+        fileSize: true,
+        rawText: true,
+        crawlMode: true,
+        maxPages: true,
+        pageCount: true,
+        chunkCount: true,
+        embeddingModel: true,
+        vectorStore: true,
+        vectorIndexedAt: true,
+        processingError: true,
+        createdAt: true,
+        updatedAt: true,
+        lastSyncedAt: true,
+        agentId: true,
+        ...knowledgeSourceAgentInclude,
+      },
+    }),
+    prisma.aIAgent.findMany({
+      where: { workspaceId: session.user.workspaceId },
+      orderBy: [{ name: "asc" }],
+      select: { id: true, name: true, status: true },
+    }),
+  ]);
 
-  if (!source) {
+  if (!rawSource) {
     notFound();
   }
+
+  const source = withSerializedKnowledgeAgents(rawSource);
 
   const totalChunks = await prisma.knowledgeChunk.count({
     where: { sourceId: source.id },
@@ -95,6 +101,7 @@ export default async function KnowledgeSourceDetailPage({
   return (
     <KnowledgeSourceDetailWorkspace
       canManage={can(session.user, "knowledge.manage")}
+      workspaceAgents={workspaceAgents}
       source={{
         ...source,
         createdAt: source.createdAt.toISOString(),

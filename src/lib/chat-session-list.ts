@@ -131,6 +131,19 @@ export async function loadChatSessionList(workspaceId: string, filters: ChatList
           _count: { select: { sessions: true, tickets: true } },
         },
       },
+      escalations: {
+        where: { status: { in: ["PENDING", "ACCEPTED"] } },
+        orderBy: [{ acceptedAt: "desc" }, { createdAt: "desc" }],
+        take: 1,
+        select: {
+          assignee: {
+            select: {
+              id: true,
+              fullName: true,
+            },
+          },
+        },
+      },
       messages: {
         select: {
           id: true,
@@ -175,6 +188,7 @@ export async function loadChatSessionList(workspaceId: string, filters: ChatList
       chatbotName: item.chatbot?.name ?? null,
       integrationName: item.integration?.name ?? null,
       integrationType: item.integration?.type ?? null,
+      assignee: item.escalations[0]?.assignee ?? null,
       contact: item.contact
         ? {
             id: item.contact.id,

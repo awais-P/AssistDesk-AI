@@ -13,7 +13,14 @@ import {
 import { forwardReply, replyStreamResponse, wantsReplyStream } from "@/src/lib/reply-stream-response";
 import { appendSessionMessage, recordSessionEvent } from "@/src/lib/session-lifecycle";
 import { respondToVisitor, serializeWidgetMessage } from "@/src/lib/widget-conversation";
-import { loadWidgetSession, readWidgetSessionToken, serializeWidgetSession } from "@/src/lib/widget-session";
+import {
+  guardWidgetIdentityLinking,
+  issueVisitorOtpChallenge,
+  loadWidgetSession,
+  readWidgetSessionToken,
+  serializeWidgetSession,
+  verificationPromptForSession,
+} from "@/src/lib/widget-session";
 
 type WidgetLeadRouteContext = {
   params: Promise<{
@@ -93,6 +100,7 @@ export async function POST(request: Request, context: WidgetLeadRouteContext) {
         session: fresh ? serializeWidgetSession(fresh) : null,
         messages: [...shown, ...(reply?.messages ?? [])].map(serializeWidgetMessage),
         waitingForHuman: reply?.waitingForHuman ?? false,
+        verificationRequired: fresh ? verificationPromptForSession(fresh) : null,
         ...extra,
       };
     };
@@ -138,6 +146,33 @@ export async function POST(request: Request, context: WidgetLeadRouteContext) {
     );
   }
 
+  const { contact, deferredVerifyContact, submittedEmail } = await guardWidgetIdentityLinking({
+    workspaceId: chatbot.workspaceId,
+    existingSession: session,
+    identity: {
+      name: validation.values.name,
+      email: validation.values.email,
+      phone: validation.values.phone,
+      visitorId: session.visitorId,
+    },
+  });
+
+  if (deferredVerifyContact) {
+    const alreadyPendingSameContact =
+      session.pendingVerifyContactId === deferredVerifyContact.id &&
+      verificationPromptForSession(session) !== null;
+
+    if (!alreadyPendingSameContact) {
+      await issueVisitorOtpChallenge({
+        sessionId: session.id,
+        workspaceId: chatbot.workspaceId,
+        targetContact: deferredVerifyContact,
+        submittedEmail,
+        brandName: chatbot.name,
+      });
+    }
+  }
+
   const { lead, created } = await captureLead({
     workspaceId: chatbot.workspaceId,
     channel: "WEB_WIDGET",
@@ -145,8 +180,9 @@ export async function POST(request: Request, context: WidgetLeadRouteContext) {
     values: validation.values,
     chatbotId: chatbot.id,
     sessionId: session.id,
-    contactId: session.contactId,
+    contactId: contact?.id ?? session.contactId,
     visitorId: session.visitorId,
+    deferIdentityLink: Boolean(deferredVerifyContact),
     marketingConsent: Boolean(form.consentText) && body.consent === true,
     pageHost: access.isPreview ? null : access.host,
   });
@@ -160,6 +196,10 @@ export async function POST(request: Request, context: WidgetLeadRouteContext) {
   return finish([thanks], {
     lead: { id: lead.id, created },
     // What the widget should remember locally for the visitor's contact card.
-    contact: { name: validation.values.name, email: validation.values.email, phone: validation.values.phone },
+    contact: {
+      name: validation.values.name,
+      email: deferredVerifyContact ? session.customerEmail : validation.values.email,
+      phone: deferredVerifyContact ? session.customerPhone : validation.values.phone,
+    },
   });
 }

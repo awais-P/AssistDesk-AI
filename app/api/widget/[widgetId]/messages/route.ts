@@ -366,13 +366,23 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
     });
 
     if (deferredVerifyContact) {
-      await issueVisitorOtpChallenge({
-        sessionId: session.id,
-        workspaceId: chatbot.workspaceId,
-        targetContact: deferredVerifyContact,
-        submittedEmail,
-        brandName: chatbot.name,
-      });
+      const alreadyPendingSameContact =
+        session.pendingVerifyContactId === deferredVerifyContact.id &&
+        verificationPromptForSession(session) !== null;
+
+      if (!alreadyPendingSameContact) {
+        await issueVisitorOtpChallenge({
+          sessionId: session.id,
+          workspaceId: chatbot.workspaceId,
+          targetContact: deferredVerifyContact,
+          submittedEmail,
+          brandName: chatbot.name,
+        });
+        current = await prisma.chatSession.findUniqueOrThrow({
+          where: { id: session.id },
+          include: { chatbot: { select: { sessionTimeoutMinutes: true } } },
+        });
+      }
     } else {
       current = await prisma.chatSession.update({
         where: { id: session.id },

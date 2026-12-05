@@ -52,6 +52,12 @@ const DEFAULT_CRAWL_PAGES = 10;
 /** Mirrors LEXICAL_EMBEDDING_MODEL in src/lib/embeddings.ts (server-only module). */
 const LEXICAL_EMBEDDING_MODEL = "lexical-hash-v2";
 
+type AgentOption = {
+  id: string;
+  name: string;
+  status?: string;
+};
+
 type KnowledgeSourceItem = {
   id: string;
   title: string;
@@ -78,7 +84,17 @@ type KnowledgeSourceItem = {
     id: string;
     name: string;
   } | null;
+  agentIds?: string[];
+  agents?: Array<{
+    id: string;
+    name: string;
+  }>;
 };
+
+function sourceAgents(source: Pick<KnowledgeSourceItem, "agent" | "agents">) {
+  if (source.agents && source.agents.length > 0) return source.agents;
+  return source.agent ? [source.agent] : [];
+}
 
 type KnowledgeBaseClientProps = {
   initialSources: Array<{
@@ -104,7 +120,10 @@ type KnowledgeBaseClientProps = {
     updatedAt: Date;
     lastSyncedAt: Date | null;
     agent: { id: string; name: string } | null;
+    agentIds?: string[];
+    agents?: Array<{ id: string; name: string }>;
   }>;
+  workspaceAgents?: AgentOption[];
   /** MANAGER or higher: may add, edit, re-sync, delete and re-index sources. */
   canManage: boolean;
   pineconeConfigured: boolean;
@@ -412,6 +431,7 @@ type BulkResult = { action: "reindex" | "delete"; ids: string[]; processed?: num
 
 export function KnowledgeBaseClient({
   initialSources,
+  workspaceAgents = [],
   canManage,
   pineconeConfigured,
   embeddingModel,
@@ -456,6 +476,7 @@ export function KnowledgeBaseClient({
   const [maxPages, setMaxPages] = useState(DEFAULT_CRAWL_PAGES);
   const [existingFileName, setExistingFileName] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedAgentIds, setSelectedAgentIds] = useState<string[]>([]);
   const [urlTest, setUrlTest] = useState<UrlTestResult | null>(null);
   const [isTestingUrl, setIsTestingUrl] = useState(false);
   const [error, setError] = useState("");
@@ -480,19 +501,26 @@ export function KnowledgeBaseClient({
   const agentOptions = useMemo(() => {
     const agents = new Map<string, string>();
 
+    for (const agent of workspaceAgents) {
+      agents.set(agent.id, agent.name);
+    }
+
     for (const source of sources) {
-      if (source.agent) agents.set(source.agent.id, source.agent.name);
+      for (const agent of sourceAgents(source)) {
+        agents.set(agent.id, agent.name);
+      }
     }
 
     return Array.from(agents, ([id, name]) => ({ id, name })).sort((left, right) =>
       left.name.localeCompare(right.name),
     );
-  }, [sources]);
+  }, [sources, workspaceAgents]);
 
   const visibleSources = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     const filtered = sources.filter((source) => {
+      const agents = sourceAgents(source);
       const matchesSearch =
         !query ||
         [
@@ -500,7 +528,7 @@ export function KnowledgeBaseClient({
           source.sourceUrl,
           source.fileName,
           source.mimeType,
-          source.agent?.name,
+          ...agents.map((agent) => agent.name),
           typeLabels[source.type],
         ].some((value) => value?.toLowerCase().includes(query));
 
@@ -508,7 +536,9 @@ export function KnowledgeBaseClient({
       const matchesStatus = statusFilter === "ALL" || source.status === statusFilter;
       const matchesAgent =
         agentFilter === "ALL" ||
-        (agentFilter === "UNASSIGNED" ? !source.agent : source.agent?.id === agentFilter);
+        (agentFilter === "UNASSIGNED"
+          ? agents.length === 0
+          : agents.some((agent) => agent.id === agentFilter));
 
       return matchesSearch && matchesType && matchesStatus && matchesAgent;
     });
@@ -646,6 +676,7 @@ export function KnowledgeBaseClient({
         const formData = new FormData();
         formData.set("title", title);
         formData.set("type", createType);
+        formData.set("agentIds", JSON.stringify(selectedAgentIds));
         if (selectedFile) formData.set("file", selectedFile);
 
         if (selectedFile) setUploadProgress(0);
@@ -668,6 +699,7 @@ export function KnowledgeBaseClient({
             body: JSON.stringify({
               title,
               type: createType,
+              agentIds: selectedAgentIds,
               sourceUrl: createType === "URL" ? sourceUrl.trim() : undefined,
               crawlMode: createType === "URL" ? crawlMode : undefined,
               maxPages:
@@ -849,6 +881,14 @@ export function KnowledgeBaseClient({
     }
   }
 
+  function toggleAgentId(agentId: string) {
+    setSelectedAgentIds((current) =>
+      current.includes(agentId)
+        ? current.filter((item) => item !== agentId)
+        : [...current, agentId],
+    );
+  }
+
   function openCreateModal() {
     setModalError("");
     setEditingSourceId(null);
@@ -860,6 +900,7 @@ export function KnowledgeBaseClient({
     setMaxPages(DEFAULT_CRAWL_PAGES);
     setExistingFileName("");
     setSelectedFile(null);
+    setSelectedAgentIds([]);
     setUrlTest(null);
     setShowCreateModal(true);
   }
@@ -879,6 +920,7 @@ export function KnowledgeBaseClient({
     );
     setExistingFileName(source.fileName ?? "");
     setSelectedFile(null);
+    setSelectedAgentIds(sourceAgents(source).map((agent) => agent.id));
     setUrlTest(null);
     setShowCreateModal(true);
   }
@@ -1310,7 +1352,7 @@ export function KnowledgeBaseClient({
                 <th scope="col" className="px-5 py-4 font-semibold">Vector Status</th>
                 <th scope="col" className="px-5 py-4 font-semibold">Search Mode</th>
                 <th scope="col" className="px-5 py-4 font-semibold">Chunks</th>
-                <th scope="col" className="px-5 py-4 font-semibold">Agent</th>
+                <th scope="col" className="px-5 py-4 font-semibold">Agents</th>
                 <th scope="col" className="px-5 py-4 font-semibold">Ingested / Synced</th>
                 <th scope="col" className="px-5 py-4 font-semibold">
                   <span className="sr-only">Actions</span>
@@ -1417,7 +1459,24 @@ export function KnowledgeBaseClient({
                         ) : null}
                       </td>
                       <td className="px-5 py-4 text-slate-300">
-                        {source.agent?.name ?? <span className="text-slate-500">Unassigned</span>}
+                        {(() => {
+                          const agents = sourceAgents(source);
+                          if (agents.length === 0) {
+                            return <span className="text-slate-500">Unassigned</span>;
+                          }
+                          return (
+                            <div className="flex flex-wrap gap-1.5">
+                              {agents.map((agent) => (
+                                <span
+                                  key={agent.id}
+                                  className="inline-flex items-center rounded-full border border-white/10 bg-[#141414] px-2.5 py-0.5 text-xs text-slate-200"
+                                >
+                                  {agent.name}
+                                </span>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="whitespace-nowrap px-5 py-4 text-slate-300">
                         <p>{formatDate(source.createdAt, timeZone)}</p>
@@ -1814,6 +1873,55 @@ export function KnowledgeBaseClient({
                   ) : null}
                 </div>
               ) : null}
+
+              <div className="space-y-2 text-sm text-slate-300 md:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-slate-300">Attach AI agents (optional)</span>
+                  {selectedAgentIds.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => setSelectedAgentIds([])}
+                      className="text-xs text-slate-400 underline-offset-4 transition hover:text-white hover:underline disabled:opacity-50"
+                    >
+                      Clear ({selectedAgentIds.length})
+                    </button>
+                  ) : null}
+                </div>
+                <p className="text-xs text-slate-500">
+                  Select one or more agents that can answer using this knowledge source.
+                </p>
+                {agentOptions.length === 0 ? (
+                  <p className="rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-xs text-slate-500">
+                    No AI agents created yet. You can attach agents later.
+                  </p>
+                ) : (
+                  <div className="grid max-h-44 gap-2 overflow-y-auto rounded-xl border border-white/10 bg-[#111111] p-2.5 sm:grid-cols-2">
+                    {agentOptions.map((agent) => {
+                      const checked = selectedAgentIds.includes(agent.id);
+                      return (
+                        <label
+                          key={agent.id}
+                          className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
+                            checked
+                              ? "border-white bg-white/10 text-white"
+                              : "border-white/10 bg-[#0b0b0b] text-slate-300 hover:border-white/25"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={isSaving}
+                            onChange={() => toggleAgentId(agent.id)}
+                            className="h-4 w-4 accent-white"
+                          />
+                          <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             {modalError ? (

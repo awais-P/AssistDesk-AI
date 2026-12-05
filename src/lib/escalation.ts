@@ -7,6 +7,7 @@ import {
   escalationSettingsFrom,
   slaDueAt,
 } from "./escalation-triggers";
+import { syncAssignmentFromEscalation } from "./assignment-sync";
 import { sendEscalationAlerts } from "./escalation-alerts";
 import { routeNewEscalation } from "./escalation-routing";
 import { createNotification } from "./notifications";
@@ -158,16 +159,37 @@ export async function openEscalation(input: OpenEscalationInput) {
     if (existing) {
       const raise = PRIORITY_RANK[priority] > PRIORITY_RANK[existing.priority as EscalationPriority];
       const accept = actor && existing.status === "PENDING";
+      const nextIds = accept
+        ? Array.from(new Set([actor.id, ...(existing.assigneeIds ?? [])]))
+        : existing.assigneeIds;
       const escalation =
         raise || accept
           ? await tx.escalation.update({
               where: { id: existing.id },
               data: {
                 ...(raise ? { priority } : {}),
-                ...(accept ? { status: "ACCEPTED", assigneeId: actor.id, acceptedAt: new Date() } : {}),
+                ...(accept
+                  ? {
+                      status: "ACCEPTED",
+                      assigneeId: actor.id,
+                      assigneeIds: nextIds,
+                      acceptedAt: new Date(),
+                    }
+                  : {}),
               },
             })
           : existing;
+
+      if (accept) {
+        await syncAssignmentFromEscalation({
+          workspaceId,
+          ticketId: escalation.ticketId,
+          sessionId: escalation.sessionId,
+          assigneeId: actor.id,
+          db: tx,
+        });
+      }
+
       return { escalation, created: false, accepted: Boolean(accept), wasEscalated: true, target, routed: null };
     }
 
@@ -179,6 +201,7 @@ export async function openEscalation(input: OpenEscalationInput) {
           reason: input.reason,
           trigger: input.trigger,
         });
+    const initialAssigneeId = actor?.id ?? routed?.id ?? null;
     const escalation = await tx.escalation.create({
       data: {
         workspaceId,
@@ -191,12 +214,23 @@ export async function openEscalation(input: OpenEscalationInput) {
         sentimentScore: input.sentimentScore ?? null,
         priority,
         status: actor ? "ACCEPTED" : "PENDING",
-        assigneeId: actor?.id ?? routed?.id ?? null,
+        assigneeId: initialAssigneeId,
+        assigneeIds: initialAssigneeId ? [initialAssigneeId] : [],
         acceptedAt: actor ? now : null,
         slaDueAt: actor ? null : slaDueAt(now, settings.slaMinutes),
         createdAt: now,
       },
     });
+
+    if (escalation.assigneeId) {
+      await syncAssignmentFromEscalation({
+        workspaceId,
+        ticketId,
+        sessionId,
+        assigneeId: escalation.assigneeId,
+        db: tx,
+      });
+    }
 
     const wasEscalated = sessionId ? target.status === "ESCALATED" : false;
 
@@ -303,7 +337,11 @@ export async function acceptEscalation({
       throw new EscalationError("This escalation is already resolved.", 409);
     }
 
-    if (current.assigneeId === actor.id && current.status === "ACCEPTED") {
+    if (
+      (current.assigneeId === actor.id || (current.assigneeIds ?? []).includes(actor.id)) &&
+      current.status === "ACCEPTED" &&
+      !force
+    ) {
       return { escalation: current, changed: false };
     }
 
@@ -311,15 +349,28 @@ export async function acceptEscalation({
       throw new EscalationError(`${current.assignee?.fullName ?? "Another team member"} is already handling this.`, 409);
     }
 
+    const nextAssigneeIds = force
+      ? [actor.id]
+      : Array.from(new Set([actor.id, ...(current.assigneeIds ?? [])]));
+
     const updated = await tx.escalation.update({
       where: { id: escalationId },
-      data: { status: "ACCEPTED", assigneeId: actor.id, acceptedAt: current.acceptedAt ?? new Date() },
+      data: {
+        status: "ACCEPTED",
+        assigneeId: actor.id,
+        assigneeIds: nextAssigneeIds,
+        acceptedAt: current.acceptedAt ?? new Date(),
+      },
       include: { assignee: { select: { id: true, fullName: true } } },
     });
 
-    if (updated.ticketId) {
-      await tx.ticket.updateMany({ where: { id: updated.ticketId, assigneeId: null }, data: { assigneeId: actor.id } });
-    }
+    await syncAssignmentFromEscalation({
+      workspaceId,
+      ticketId: updated.ticketId,
+      sessionId: updated.sessionId,
+      assigneeId: actor.id,
+      db: tx,
+    });
 
     return { escalation: updated, changed: true };
   });
@@ -345,26 +396,44 @@ export async function acceptEscalation({
   return escalation;
 }
 
-/** A manager gives an escalation to a team member. */
+/** A manager gives an escalation to one or more team members. */
 export async function assignEscalation({
   workspaceId,
   escalationId,
   assigneeId,
+  assigneeIds,
   actor,
 }: {
   workspaceId: string;
   escalationId: string;
-  assigneeId: string;
+  assigneeId?: string;
+  assigneeIds?: string[];
   actor: EscalationActor;
 }) {
-  const assignee = await prisma.user.findFirst({
-    where: { id: assigneeId, workspaceId, isActive: true },
+  const requestedIds = Array.from(
+    new Set(
+      [...(assigneeIds ?? []), ...(assigneeId ? [assigneeId] : [])]
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  );
+
+  if (requestedIds.length === 0) {
+    throw new EscalationError("Choose an active member of this workspace.");
+  }
+
+  const foundUsers = await prisma.user.findMany({
+    where: { id: { in: requestedIds }, workspaceId, isActive: true },
     select: { id: true, fullName: true },
   });
 
-  if (!assignee) {
+  if (foundUsers.length !== requestedIds.length) {
     throw new EscalationError("Choose an active member of this workspace.");
   }
+
+  const userById = new Map(foundUsers.map((user) => [user.id, user]));
+  const orderedAssignees = requestedIds.map((id) => userById.get(id)!);
+  const primaryAssignee = orderedAssignees[0];
 
   const escalation = await prisma.$transaction(async (tx) => {
     const current = await lockEscalation(tx, workspaceId, escalationId);
@@ -373,12 +442,29 @@ export async function assignEscalation({
       throw new EscalationError("This escalation is already resolved.", 409);
     }
 
-    return tx.escalation.update({
+    const updated = await tx.escalation.update({
       where: { id: escalationId },
-      data: { status: "ACCEPTED", assigneeId: assignee.id, acceptedAt: current.acceptedAt ?? new Date() },
+      data: {
+        status: "ACCEPTED",
+        assigneeId: primaryAssignee.id,
+        assigneeIds: requestedIds,
+        acceptedAt: current.acceptedAt ?? new Date(),
+      },
       include: { assignee: { select: { id: true, fullName: true } } },
     });
+
+    await syncAssignmentFromEscalation({
+      workspaceId,
+      ticketId: updated.ticketId,
+      sessionId: updated.sessionId,
+      assigneeId: primaryAssignee.id,
+      db: tx,
+    });
+
+    return updated;
   });
+
+  const assigneeNames = orderedAssignees.map((member) => member.fullName).join(", ");
 
   if (escalation.sessionId) {
     await recordSessionEvent({
@@ -386,17 +472,22 @@ export async function assignEscalation({
       sessionId: escalation.sessionId,
       contactId: escalation.contactId,
       type: "ESCALATION_ASSIGNED",
-      detail: `${actor.fullName} assigned the escalation to ${assignee.fullName}.`,
-      metadata: { escalationId, userId: actor.id, assigneeId: assignee.id },
+      detail: `${actor.fullName} assigned the escalation to ${assigneeNames}.`,
+      metadata: {
+        escalationId,
+        userId: actor.id,
+        assigneeId: primaryAssignee.id,
+        assigneeIds: requestedIds,
+      },
     });
     publishConversationEvent({ workspaceId, sessionId: escalation.sessionId, type: "status" });
   }
 
-  if (assignee.id !== actor.id) {
+  if (orderedAssignees.some((member) => member.id !== actor.id)) {
     await createNotification({
       workspaceId,
       type: "ESCALATION_ASSIGNED",
-      title: `${actor.fullName} assigned an escalation to ${assignee.fullName}`,
+      title: `${actor.fullName} assigned an escalation to ${assigneeNames}`,
       body: escalation.reason,
       link: `/dashboard/escalations?id=${escalation.id}`,
     });

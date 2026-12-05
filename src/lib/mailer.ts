@@ -216,34 +216,97 @@ export async function sendVerificationEmail({
  * visitor to an existing customer record.
  */
 export async function sendVisitorOtpEmail({
+  workspaceId,
   email,
   code,
   brandName = "AssistDesk",
 }: {
+  workspaceId?: string;
   email: string;
   code: string;
   brandName?: string;
 }): Promise<{ status: EmailDeliveryStatus; error: string | null }> {
-  try {
-    const sent = await sendPlatformEmail({
-      to: [email.trim()],
-      subject: `Your ${brandName} verification code: ${code}`,
-      text: `Your ${brandName} one-time verification code is ${code}.\n\nEnter this code in the chat widget to verify your identity and access your previous support context. It expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.`,
-      html: `
+  const subject = `Your ${brandName} verification code: ${code}`;
+  const text = `Your ${brandName} one-time verification code is ${code}.\n\nEnter this code in the chat widget to verify your identity and access your previous support context. It expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.`;
+  const html = `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #1e293b;">
           <h2 style="color: #0f172a; margin-bottom: 12px;">Verify your identity</h2>
           <p>Enter this 6-digit verification code in the <strong>${brandName}</strong> chat widget to link your conversation history:</p>
           <p style="margin: 24px 0; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #0284c7;">${code}</p>
           <p style="color: #64748b; font-size: 13px;">This code expires in 10 minutes. If you did not request this, you can safely ignore this message.</p>
         </div>
-      `,
+      `;
+
+  try {
+    const sent = await sendPlatformEmail({
+      to: [email.trim()],
+      subject,
+      text,
+      html,
     });
 
-    if (!sent) {
-      return { status: "NOT_CONFIGURED", error: NOT_CONFIGURED_ERROR };
+    if (sent) {
+      return { status: "SENT", error: null };
     }
 
-    return { status: "SENT", error: null };
+    if (workspaceId) {
+      const inbox = await prisma.inbox.findFirst({
+        where: { workspaceId, smtpHost: { not: null } },
+        omit: { smtpPassword: false },
+        orderBy: { createdAt: "asc" },
+      });
+
+      if (inbox?.smtpHost) {
+        await createTransport({
+          host: inbox.smtpHost,
+          port: inbox.smtpPort || 587,
+          secure: inbox.smtpSecure,
+          user: inbox.smtpUser,
+          password: decryptSecret(inbox.smtpPassword),
+        }).sendMail({
+          from: {
+            name: brandName,
+            address: inbox.senderEmail || inbox.smtpUser || platformFromAddress(),
+          },
+          to: email.trim(),
+          subject,
+          text,
+          html,
+        });
+        return { status: "SENT", error: null };
+      }
+
+      const connection = await prisma.integration.findFirst({
+        where: { workspaceId, type: "EMAIL", isActive: true, supportAddress: { not: null } },
+        select: { provider: true, config: true },
+        orderBy: { createdAt: "asc" },
+      });
+
+      if (connection) {
+        const mailbox = mailboxSettings(
+          connection.provider,
+          readIntegrationConfig("EMAIL", connection.config),
+        );
+        if (mailbox) {
+          await createTransport({
+            host: mailbox.smtpHost,
+            port: mailbox.smtpPort,
+            secure: true,
+            user: mailbox.user,
+            password: mailbox.password,
+          }).sendMail({
+            from: { name: brandName, address: mailbox.user },
+            to: email.trim(),
+            subject,
+            text,
+            html,
+          });
+          return { status: "SENT", error: null };
+        }
+      }
+    }
+
+    return { status: "NOT_CONFIGURED", error: NOT_CONFIGURED_ERROR };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Send failed.";
     console.error(`[mailer] Failed to send visitor OTP email to ${email}: ${message}`);

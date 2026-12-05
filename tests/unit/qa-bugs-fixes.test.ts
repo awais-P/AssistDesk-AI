@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashSessionToken } from "@/src/lib/auth";
 import { can } from "@/src/lib/permissions";
 import { prisma } from "@/src/lib/prisma";
+import { captureLead } from "@/src/lib/leads";
 import { RATE_LIMITS, consumeRateLimit, peekRateLimit } from "@/src/lib/rate-limit";
 import {
+  getSessionForMessage,
   hashVisitorOtp,
   verifyVisitorOtpChallenge,
 } from "@/src/lib/widget-session";
@@ -298,5 +300,123 @@ describe("QA bug fixes regression tests", () => {
       }),
     );
     expect(deleteTempSpy).toHaveBeenCalledWith({ where: { id: tempSessionId } });
+  });
+
+  it("preserves active unexpired OTP on follow-up widget messages instead of overwriting the code", async () => {
+    const now = new Date();
+    const activeHash = hashVisitorOtp("sess_otp_keep", "123456");
+
+    vi.spyOn(prisma.chatSession, "findFirst").mockResolvedValue({
+      id: "sess_otp_keep",
+      workspaceId: "ws_1",
+      chatbotId: "bot_1",
+      status: "ACTIVE",
+      channel: "WEB_WIDGET",
+      contactId: null,
+      visitorId: "vis_new",
+      customerName: null,
+      customerEmail: null,
+      customerPhone: null,
+      identityVerifiedAt: null,
+      pendingVerifyContactId: "contact_existing",
+      pendingVerifyEmail: "customer@example.com",
+      verifyCodeHash: activeHash,
+      verifyCodeExpiresAt: new Date(now.getTime() + 5 * 60_000),
+      verifyAttempts: 0,
+      startedAt: now,
+      lastActivityAt: now,
+      chatbot: { sessionTimeoutMinutes: 30 },
+    } as never);
+
+    vi.spyOn(prisma.contact, "findFirst").mockResolvedValueOnce({
+      id: "contact_existing",
+      workspaceId: "ws_1",
+      email: "customer@example.com",
+      visitorId: "vis_old",
+    } as never);
+    vi.spyOn(prisma.contact, "findUnique").mockResolvedValue(null as never);
+    vi.spyOn(prisma.contact, "create").mockResolvedValue({ id: "contact_vis" } as never);
+    const sessionUpdateSpy = vi.spyOn(prisma.chatSession, "update");
+    vi.spyOn(prisma.escalation, "findFirst").mockResolvedValue(null as never);
+
+    const resolved = await getSessionForMessage({
+      chatbot: { id: "bot_1", workspaceId: "ws_1", name: "Bot", sessionTimeoutMinutes: 30 } as never,
+      token: "a-valid-length-widget-session-token-12345",
+      identity: { email: "customer@example.com", visitorId: "vis_new" },
+      clientIpHash: "ip_1",
+    });
+
+    expect(resolved.ok).toBe(true);
+    if (resolved.ok) {
+      expect(resolved.session.id).toBe("sess_otp_keep");
+      expect(resolved.verificationRequired).toEqual({
+        channel: "email",
+        maskedEmail: "c***@example.com",
+      });
+    }
+    // Must not overwrite verifyCodeHash when active challenge already exists for same contact.
+    expect(sessionUpdateSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ verifyCodeHash: expect.any(String) }),
+      }),
+    );
+  });
+
+  it("captureLead holds ChatSession email/contact linking when deferIdentityLink=true", async () => {
+    vi.spyOn(prisma.contact, "findFirst").mockResolvedValue({ id: "visitor_temp" } as never);
+    vi.spyOn(prisma.escalation, "findFirst").mockResolvedValue(null as never);
+    vi.spyOn(prisma.lead, "findFirst").mockResolvedValue(null as never);
+    vi.spyOn(prisma.chatbot, "findUnique").mockResolvedValue({ name: "Bot" } as never);
+    vi.spyOn(prisma.chatMessage, "findMany").mockResolvedValue([] as never);
+    vi.spyOn(prisma.chatSession, "count").mockResolvedValue(1);
+    vi.spyOn(prisma.chatMessage, "count").mockResolvedValue(1);
+    vi.spyOn(prisma.chatSession, "findMany").mockResolvedValue([] as never);
+    vi.spyOn(prisma.lead, "create").mockResolvedValue({
+      id: "lead_1",
+      status: "NEW",
+      source: "FORM",
+      channel: "WEB_WIDGET",
+      name: "Ali",
+      email: "ali@example.com",
+      phone: null,
+      company: null,
+      fields: [],
+      score: 40,
+      intent: null,
+      marketingConsent: false,
+      pageHost: null,
+      lastActivityAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      owner: null,
+      contact: null,
+      chatbot: null,
+    } as never);
+    vi.spyOn(prisma.leadEvent, "create").mockResolvedValue({ id: "le_1" } as never);
+    const sessionUpdateManySpy = vi
+      .spyOn(prisma.chatSession, "updateMany")
+      .mockResolvedValue({ count: 1 } as never);
+    vi.spyOn(prisma.sessionEvent, "create").mockResolvedValue({ id: "se_1" } as never);
+    vi.spyOn(prisma.notification, "create").mockResolvedValue({ id: "n_1" } as never);
+    vi.spyOn(prisma.webhookEndpoint, "findMany").mockResolvedValue([] as never);
+    vi.spyOn(prisma.workspace, "findUnique").mockResolvedValue({ id: "ws_1", name: "Demo" } as never);
+
+    await captureLead({
+      workspaceId: "ws_1",
+      channel: "WEB_WIDGET",
+      source: "FORM",
+      values: { name: "Ali", email: "ali@example.com", phone: null, company: null, fields: [] },
+      sessionId: "sess_lead_1",
+      contactId: "visitor_temp",
+      deferIdentityLink: true,
+    });
+
+    expect(sessionUpdateManySpy).toHaveBeenCalledWith({
+      where: { id: "sess_lead_1", workspaceId: "ws_1" },
+      data: {
+        leadState: "CAPTURED",
+        customerName: "Ali",
+      },
+    });
   });
 });

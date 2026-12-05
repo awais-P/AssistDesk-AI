@@ -12,8 +12,15 @@ const MAX_QUESTION_LENGTH = 500;
 const TEXT_PREVIEW_LENGTH = 3000;
 const CHUNK_PREVIEW_LENGTH = 320;
 
+type AgentOption = {
+  id: string;
+  name: string;
+  status?: string;
+};
+
 type KnowledgeSourceDetailProps = {
   canManage: boolean;
+  workspaceAgents?: AgentOption[];
   source: {
     id: string;
     title: string;
@@ -36,6 +43,8 @@ type KnowledgeSourceDetailProps = {
     updatedAt: string;
     lastSyncedAt: string | null;
     agent: { id: string; name: string } | null;
+    agentIds?: string[];
+    agents?: Array<{ id: string; name: string }>;
   };
   chunks: Array<{
     id: string;
@@ -196,11 +205,26 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
 
 export function KnowledgeSourceDetailWorkspace({
   canManage,
+  workspaceAgents = [],
   source,
   chunks,
   chunkPagination,
 }: KnowledgeSourceDetailProps) {
   const router = useRouter();
+  const initialLinkedAgents =
+    source.agents && source.agents.length > 0
+      ? source.agents
+      : source.agent
+        ? [source.agent]
+        : [];
+  const [linkedAgents, setLinkedAgents] = useState<Array<{ id: string; name: string }>>(
+    initialLinkedAgents,
+  );
+  const [isEditingAgents, setIsEditingAgents] = useState(false);
+  const [draftAgentIds, setDraftAgentIds] = useState<string[]>(() =>
+    initialLinkedAgents.map((agent) => agent.id),
+  );
+  const [isSavingAgents, setIsSavingAgents] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [activeAction, setActiveAction] = useState<"RESYNC" | "DELETE" | null>(null);
@@ -746,8 +770,121 @@ export function KnowledgeSourceDetailWorkspace({
                 <DetailRow label="File">{fileDetails || "No uploaded file attached"}</DetailRow>
               ) : null}
 
-              <DetailRow label="Linked Agent">
-                {source.agent?.name ?? "Unassigned"}
+              <DetailRow label="Linked Agents">
+                {!isEditingAgents ? (
+                  <div className="space-y-2">
+                    {linkedAgents.length === 0 ? (
+                      <span className="text-slate-400">Unassigned</span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {linkedAgents.map((agent) => (
+                          <Link
+                            key={agent.id}
+                            href={`/dashboard/ai-agents/${agent.id}`}
+                            className="inline-flex items-center rounded-full border border-white/10 bg-[#161616] px-2.5 py-0.5 text-xs text-slate-200 transition hover:border-white/30 hover:text-white"
+                          >
+                            {agent.name}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                    {canManage ? (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftAgentIds(linkedAgents.map((agent) => agent.id));
+                            setIsEditingAgents(true);
+                          }}
+                          className="text-xs font-medium text-slate-300 underline-offset-4 transition hover:text-white hover:underline"
+                        >
+                          Edit attached agents
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {workspaceAgents.length === 0 ? (
+                      <p className="text-xs text-slate-400">No AI agents available yet.</p>
+                    ) : (
+                      <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                        {workspaceAgents.map((agent) => {
+                          const checked = draftAgentIds.includes(agent.id);
+                          return (
+                            <label
+                              key={agent.id}
+                              className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-[#141414] px-2.5 py-1.5 text-xs text-slate-200"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={isSavingAgents}
+                                onChange={() =>
+                                  setDraftAgentIds((current) =>
+                                    current.includes(agent.id)
+                                      ? current.filter((item) => item !== agent.id)
+                                      : [...current, agent.id],
+                                  )
+                                }
+                                className="h-3.5 w-3.5 accent-white"
+                              />
+                              <span className="truncate">{agent.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSavingAgents}
+                        onClick={async () => {
+                          setError("");
+                          setSuccess("");
+                          setIsSavingAgents(true);
+                          try {
+                            const response = await fetch(`/api/knowledge-sources/${source.id}`, {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ agentIds: draftAgentIds }),
+                            });
+                            const data = (await response.json().catch(() => ({}))) as {
+                              error?: string;
+                              knowledgeSource?: { agents?: Array<{ id: string; name: string }> };
+                            };
+                            if (!response.ok || !data.knowledgeSource) {
+                              throw new Error(data.error ?? "Unable to update attached agents.");
+                            }
+                            setLinkedAgents(data.knowledgeSource.agents ?? []);
+                            setIsEditingAgents(false);
+                            setSuccess("Attached agents updated.");
+                            router.refresh();
+                          } catch (thrownError) {
+                            setError(
+                              thrownError instanceof Error
+                                ? thrownError.message
+                                : "Unable to update attached agents.",
+                            );
+                          } finally {
+                            setIsSavingAgents(false);
+                          }
+                        }}
+                        className="rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition hover:bg-neutral-200 disabled:opacity-50"
+                      >
+                        {isSavingAgents ? "Saving..." : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingAgents}
+                        onClick={() => setIsEditingAgents(false)}
+                        className="rounded-lg border border-white/10 px-3 py-1 text-xs text-slate-300 transition hover:text-white disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </DetailRow>
             </dl>
           </section>

@@ -1033,6 +1033,7 @@ export function ChatbotWidgetClient({
       error?: string;
       fieldErrors?: Record<string, string>;
       session?: WidgetSessionState | null;
+      verificationRequired?: VerificationPrompt | null;
       messages?: WidgetMessage[];
       contact?: { name: string | null; email: string | null; phone: string | null };
     };
@@ -1044,6 +1045,11 @@ export function ChatbotWidgetClient({
 
       if (data.session) {
         setSession(data.session);
+        setVerificationRequired(
+          data.session.verificationRequired ?? data.verificationRequired ?? null,
+        );
+      } else if (data.verificationRequired !== undefined) {
+        setVerificationRequired(data.verificationRequired ?? null);
       }
 
       if (data.contact) {

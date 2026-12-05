@@ -1,6 +1,7 @@
 import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/app/generated/prisma/client";
+import { syncAssignmentFromTicket } from "@/src/lib/assignment-sync";
 import { getCurrentSession, isValidEmail } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
 import { readJsonObject } from "@/src/lib/request-body";
@@ -437,6 +438,13 @@ export async function PATCH(
   const logParts: string[] = [];
 
   if (assigneeId !== existingTicket.assigneeId) {
+    await syncAssignmentFromTicket({
+      workspaceId: session.user.workspaceId,
+      ticketId: id,
+      assigneeId,
+      acceptOnAssign: true,
+    }).catch(() => undefined);
+
     logParts.push(
       assigneeId ? `Ticket assigned to ${assigneeName ?? "a team member"}.` : "Ticket unassigned.",
     );

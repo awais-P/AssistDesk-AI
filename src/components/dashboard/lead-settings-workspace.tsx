@@ -20,6 +20,9 @@ type LeadSettings = {
   notifyEmails: string[];
   slackWebhookUrl: string | null;
   slackConfigured: boolean;
+  otherSlackWebhookUrl?: string | null;
+  otherSlackConfigured?: boolean;
+  slackMatchesOther?: boolean;
   autoCaptureLeads: boolean;
   emailConfigured: boolean;
 };
@@ -364,6 +367,7 @@ function NotificationsSection({ canManage }: { canManage: boolean }) {
   const [notice, setNotice] = useState<Notice>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isRemovingSlack, setIsRemovingSlack] = useState(false);
+  const [isCopyingSlack, setIsCopyingSlack] = useState(false);
   const [isTogglingAuto, setIsTogglingAuto] = useState(false);
   const [autoNotice, setAutoNotice] = useState<Notice>(null);
   const [isTesting, setIsTesting] = useState(false);
@@ -441,6 +445,25 @@ function NotificationsSection({ canManage }: { canManage: boolean }) {
       setNotice({ tone: "error", text: error instanceof Error ? error.message : "Couldn't save." });
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  async function handleCopyEscalationSlack() {
+    if (!canManage) {
+      return;
+    }
+
+    setIsCopyingSlack(true);
+    setNotice(null);
+
+    try {
+      await patch({ useEscalationSlackWebhook: true });
+      setSlackUrl("");
+      setNotice({ tone: "success", text: "Connected the Slack channel from Escalations." });
+    } catch (error) {
+      setNotice({ tone: "error", text: error instanceof Error ? error.message : "Couldn't connect it." });
+    } finally {
+      setIsCopyingSlack(false);
     }
   }
 
@@ -609,6 +632,26 @@ function NotificationsSection({ canManage }: { canManage: boolean }) {
                 </>
               ) : !settings.slackConfigured ? (
                 <p className="text-sm text-slate-500">Not connected.</p>
+              ) : null}
+              {canManage && settings.otherSlackConfigured && (!settings.slackConfigured || !settings.slackMatchesOther) ? (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#111111] px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-300">Slack channel already set up in Escalations</p>
+                    <p className="mt-0.5 break-all font-mono text-xs text-slate-400">
+                      {settings.otherSlackWebhookUrl}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyEscalationSlack()}
+                    disabled={isCopyingSlack || isSaving || isRemovingSlack}
+                    className={secondaryButtonClass}
+                  >
+                    {isCopyingSlack ? "Connecting..." : "Use Escalations Slack channel"}
+                  </button>
+                </div>
+              ) : settings.otherSlackConfigured && settings.slackConfigured && settings.slackMatchesOther ? (
+                <p className="mt-2 text-xs text-slate-400">Using the same Slack channel as Escalations.</p>
               ) : null}
             </div>
 

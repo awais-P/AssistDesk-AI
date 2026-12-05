@@ -4,6 +4,11 @@ import { AgentConfigurationWorkspace } from "@/src/components/dashboard/agent-co
 import { ensureAgentAutomationDefaults } from "@/src/lib/agent-automations";
 import { serializeAgent } from "@/src/lib/agent-serializer";
 import { getCurrentSession } from "@/src/lib/auth";
+import {
+  knowledgeSourceAgentInclude,
+  loadAgentKnowledgeSources,
+  withSerializedKnowledgeAgents,
+} from "@/src/lib/knowledge-agents";
 import { prisma } from "@/src/lib/prisma";
 import AgentDetailLoading from "./loading";
 
@@ -47,20 +52,13 @@ async function AsyncAgentDetailContent({
     },
     // The key is loaded only so the server can build a masked preview.
     omit: { apiKey: false },
-    include: {
-      knowledgeSources: {
-        orderBy: {
-          createdAt: "desc",
-        },
-      },
-    },
   });
 
   if (!agent) {
     notFound();
   }
 
-  const [teamMembers, workspaceSources] = await Promise.all([
+  const [teamMembers, agentSources, workspaceSources] = await Promise.all([
     prisma.user.findMany({
       where: { workspaceId, isActive: true },
       orderBy: [{ fullName: "asc" }],
@@ -72,6 +70,7 @@ async function AsyncAgentDetailContent({
         role: true,
       },
     }),
+    loadAgentKnowledgeSources(agent.id, { includeDeleted: true }),
     prisma.knowledgeSource.findMany({
       where: { workspaceId },
       orderBy: [{ createdAt: "desc" }],
@@ -81,12 +80,7 @@ async function AsyncAgentDetailContent({
         type: true,
         status: true,
         agentId: true,
-        agent: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
+        ...knowledgeSourceAgentInclude,
       },
     }),
   ]);
@@ -138,8 +132,8 @@ async function AsyncAgentDetailContent({
         tokens: usage._sum.tokens ?? 0,
       }}
       teamMembers={teamMembers}
-      workspaceSources={workspaceSources}
-      initialSources={agent.knowledgeSources.map((source) => ({
+      workspaceSources={workspaceSources.map(withSerializedKnowledgeAgents)}
+      initialSources={agentSources.map((source) => ({
         id: source.id,
         title: source.title,
         type: source.type,

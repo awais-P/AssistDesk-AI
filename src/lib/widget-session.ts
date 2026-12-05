@@ -215,7 +215,16 @@ export async function issueVisitorOtpChallenge({
     detail: `Sent a verification code to ${maskEmail(targetEmail)} before linking customer history.`,
   });
 
-  await sendVisitorOtpEmail({ email: targetEmail, code, brandName });
+  const delivery = await sendVisitorOtpEmail({
+    workspaceId,
+    email: targetEmail,
+    code,
+    brandName,
+  });
+
+  if (delivery.status !== "SENT") {
+    console.warn(`[widget-otp] OTP email not sent (${delivery.status}): ${delivery.error ?? "unknown"}`);
+  }
 
   return {
     channel: "email" as const,
@@ -451,18 +460,24 @@ export async function getSessionForMessage({
     let verificationRequired = verificationPromptForSession(session);
 
     if (deferredVerifyContact) {
-      verificationRequired =
-        (await issueVisitorOtpChallenge({
-          sessionId: session.id,
-          workspaceId: chatbot.workspaceId,
-          targetContact: deferredVerifyContact,
-          submittedEmail,
-          brandName: chatbot.name,
-        })) ?? verificationRequired;
-      session = await prisma.chatSession.findUniqueOrThrow({
-        where: { id: session.id },
-        include: sessionInclude,
-      });
+      const alreadyPendingSameContact =
+        session.pendingVerifyContactId === deferredVerifyContact.id &&
+        verificationRequired !== null;
+
+      if (!alreadyPendingSameContact) {
+        verificationRequired =
+          (await issueVisitorOtpChallenge({
+            sessionId: session.id,
+            workspaceId: chatbot.workspaceId,
+            targetContact: deferredVerifyContact,
+            submittedEmail,
+            brandName: chatbot.name,
+          })) ?? verificationRequired;
+        session = await prisma.chatSession.findUniqueOrThrow({
+          where: { id: session.id },
+          include: sessionInclude,
+        });
+      }
     } else if (contact && existing.contactId !== contact.id) {
       await recordSessionEvent({
         workspaceId: chatbot.workspaceId,

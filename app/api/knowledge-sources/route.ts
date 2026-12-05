@@ -4,6 +4,13 @@ import { NextResponse } from "next/server";
 import { publicErrorMessage } from "@/src/lib/api-errors";
 import { getCurrentSession } from "@/src/lib/auth";
 import {
+  knowledgeSourceAgentInclude,
+  parseFormDataAgentIds,
+  parseJsonAgentIds,
+  validateWorkspaceAgents,
+  withSerializedKnowledgeAgents,
+} from "@/src/lib/knowledge-agents";
+import {
   queueKnowledgeSourceProcessing,
   saveKnowledgeSourceFile,
   validateKnowledgeUpload,
@@ -22,6 +29,7 @@ type JsonKnowledgeSourcePayload = {
   fileName?: string;
   mimeType?: string;
   agentId?: string | null;
+  agentIds?: unknown;
   crawlMode?: string;
   maxPages?: number;
 };
@@ -33,7 +41,7 @@ type ParsedKnowledgeSourcePayload = {
   rawText: string | null;
   fileName: string | null;
   mimeType: string | null;
-  agentId: string | null;
+  agentIds: string[];
   crawlMode: CrawlMode;
   maxPages: number;
   uploadedFile: File | null;
@@ -61,6 +69,8 @@ async function parseKnowledgeSourcePayload(
     const formData = await request.formData();
     const uploadedFile = formData.get("file");
 
+    const parsedAgents = parseFormDataAgentIds(formData);
+
     return {
       title: normalizeTextValue(formData.get("title")) || "",
       type: (normalizeTextValue(formData.get("type")) || "URL") as KnowledgeSourceType,
@@ -68,7 +78,7 @@ async function parseKnowledgeSourcePayload(
       rawText: normalizeTextValue(formData.get("rawText")),
       fileName: normalizeTextValue(formData.get("fileName")),
       mimeType: normalizeTextValue(formData.get("mimeType")),
-      agentId: normalizeTextValue(formData.get("agentId")),
+      agentIds: parsedAgents.agentIds,
       crawlMode: formData.get("crawlMode") === "CRAWL" ? "CRAWL" : "SINGLE",
       maxPages: Number(formData.get("maxPages") || 1),
       uploadedFile: uploadedFile instanceof File ? uploadedFile : null,
@@ -82,6 +92,14 @@ async function parseKnowledgeSourcePayload(
   }
 
   const body = rawBody as JsonKnowledgeSourcePayload;
+  let agentIds: string[] = [];
+  if (body.agentIds !== undefined) {
+    agentIds = parseJsonAgentIds(body.agentIds).agentIds;
+  } else if (typeof body.agentId === "string" && body.agentId.trim()) {
+    agentIds = [body.agentId.trim()];
+  } else if (body.agentId !== undefined && body.agentId !== null && typeof body.agentId !== "string") {
+    throw new Error("agentId must be an agent id or null.");
+  }
 
   return {
     title: typeof body.title === "string" ? body.title.trim() : "",
@@ -90,31 +108,11 @@ async function parseKnowledgeSourcePayload(
     rawText: typeof body.rawText === "string" ? body.rawText.trim() || null : null,
     fileName: typeof body.fileName === "string" ? body.fileName.trim() || null : null,
     mimeType: typeof body.mimeType === "string" ? body.mimeType.trim() || null : null,
-    agentId: typeof body.agentId === "string" ? body.agentId.trim() || null : null,
+    agentIds,
     crawlMode: body.crawlMode === "CRAWL" ? "CRAWL" : "SINGLE",
     maxPages: Number(body.maxPages || 1),
     uploadedFile: null,
   };
-}
-
-async function validateAgent(workspaceId: string, agentId: string | null) {
-  if (!agentId) {
-    return;
-  }
-
-  const agent = await prisma.aIAgent.findFirst({
-    where: {
-      id: agentId,
-      workspaceId,
-    },
-    select: {
-      id: true,
-    },
-  });
-
-  if (!agent) {
-    throw new Error("Selected AI agent does not exist in this workspace.");
-  }
 }
 
 export async function GET() {
@@ -124,19 +122,27 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const knowledgeSources = await prisma.knowledgeSource.findMany({
-    where: {
-      workspaceId: session.user.workspaceId,
-    },
-    include: {
-      agent: true,
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
+  const [knowledgeSources, agents] = await Promise.all([
+    prisma.knowledgeSource.findMany({
+      where: {
+        workspaceId: session.user.workspaceId,
+      },
+      include: knowledgeSourceAgentInclude,
+      orderBy: {
+        createdAt: "desc",
+      },
+    }),
+    prisma.aIAgent.findMany({
+      where: { workspaceId: session.user.workspaceId },
+      orderBy: [{ name: "asc" }],
+      select: { id: true, name: true, status: true },
+    }),
+  ]);
 
-  return NextResponse.json({ knowledgeSources });
+  return NextResponse.json({
+    knowledgeSources: knowledgeSources.map(withSerializedKnowledgeAgents),
+    agents,
+  });
 }
 
 export async function POST(request: Request) {
@@ -180,7 +186,7 @@ export async function POST(request: Request) {
       );
     }
 
-    await validateAgent(session.user.workspaceId, payload.agentId);
+    await validateWorkspaceAgents(session.user.workspaceId, payload.agentIds);
 
     if (payload.type === "URL" && !payload.sourceUrl) {
       return NextResponse.json(
@@ -215,7 +221,7 @@ export async function POST(request: Request) {
     const created = await prisma.knowledgeSource.create({
       data: {
         workspaceId: session.user.workspaceId,
-        agentId: payload.agentId,
+        agentId: payload.agentIds[0] ?? null,
         title: payload.title,
         type: payload.type,
         status: "PENDING",
@@ -227,10 +233,15 @@ export async function POST(request: Request) {
         fileName: payload.fileName,
         mimeType: payload.mimeType,
         processingError: null,
+        ...(payload.agentIds.length > 0
+          ? {
+              agentLinks: {
+                create: payload.agentIds.map((agentId) => ({ agentId })),
+              },
+            }
+          : {}),
       },
-      include: {
-        agent: true,
-      },
+      include: knowledgeSourceAgentInclude,
     });
 
     let knowledgeSource = created;
@@ -252,15 +263,15 @@ export async function POST(request: Request) {
           storagePath: storedFile.storagePath,
           storageUrl: storedFile.storageUrl,
         },
-        include: {
-          agent: true,
-        },
+        include: knowledgeSourceAgentInclude,
       });
     }
 
     queueKnowledgeSourceProcessing(knowledgeSource.id);
 
-    return NextResponse.json({ knowledgeSource });
+    return NextResponse.json({
+      knowledgeSource: withSerializedKnowledgeAgents(knowledgeSource),
+    });
   } catch (error) {
     return NextResponse.json(
       {

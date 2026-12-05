@@ -266,6 +266,7 @@ model AIAgent {
   inbox                 Inbox?             @relation(fields: [inboxId], references: [id], onDelete: SetNull)
   chatbots              Chatbot[]
   knowledgeSources      KnowledgeSource[]
+  knowledgeSourceLinks  KnowledgeSourceAgent[]
   automations           AgentAutomation[]
   logs                  AutomationLog[]
   aiInteractions        AiInteraction[]
@@ -365,14 +366,28 @@ model KnowledgeSource {
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
   lastSyncedAt    DateTime?
-  workspace       Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  agent           AIAgent?            @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  workspace       Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agent           AIAgent?               @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  agentLinks      KnowledgeSourceAgent[]
   chunks          KnowledgeChunk[]
 
   @@index([workspaceId])
   @@index([agentId])
   @@index([workspaceId, createdAt])
   @@index([workspaceId, status])
+}
+
+/// Many-to-many assignment between KnowledgeSource and AIAgent so multiple agents can share a source.
+model KnowledgeSourceAgent {
+  id        String          @id @default(cuid())
+  sourceId  String
+  agentId   String
+  createdAt DateTime        @default(now())
+  source    KnowledgeSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  agent     AIAgent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, agentId])
+  @@index([agentId])
 }
 
 model KnowledgeChunk {
@@ -1167,6 +1182,7 @@ model Escalation {
   summary            String?
   summaryGeneratedAt DateTime?
   assigneeId         String?
+  assigneeIds        String[]         @default([])
   acceptedAt         DateTime?
   resolvedAt         DateTime?
   resolvedById       String?

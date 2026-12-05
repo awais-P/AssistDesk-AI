@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { syncAssignmentFromTicket } from "@/src/lib/assignment-sync";
 import { getCurrentSession } from "@/src/lib/auth";
 import { sendTicketReplyEmail } from "@/src/lib/mailer";
 import { prisma } from "@/src/lib/prisma";
@@ -101,6 +102,15 @@ export async function POST(
         assigneeId: ticket.assigneeId || session.user.id,
       },
     });
+
+    if (!ticket.assigneeId) {
+      await syncAssignmentFromTicket({
+        workspaceId: session.user.workspaceId,
+        ticketId: id,
+        assigneeId: session.user.id,
+        acceptOnAssign: true,
+      }).catch(() => undefined);
+    }
   }
 
   const delivery =

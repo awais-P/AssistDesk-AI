@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
+import { agentKnowledgeSourceWhere } from "@/src/lib/knowledge-agents";
 import { retrieveVectorMatches } from "@/src/lib/knowledge-indexing";
 import { prisma } from "@/src/lib/prisma";
 
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
       workspaceId,
       status: { not: "DELETED" },
       ...(agentId
-        ? { agentId }
+        ? agentKnowledgeSourceWhere(agentId)
         : requestedSourceIds
           ? { id: { in: requestedSourceIds } }
           : {}),

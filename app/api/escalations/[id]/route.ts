@@ -29,6 +29,7 @@ export async function GET(_request: Request, context: RouteContext) {
 type ActionBody = {
   action?: unknown;
   assigneeId?: unknown;
+  assigneeIds?: unknown;
   outcome?: unknown;
   note?: unknown;
   keepWithTeam?: unknown;
@@ -66,20 +67,43 @@ export async function PATCH(request: Request, context: RouteContext) {
       case "assign": {
         const forbidden = requirePermission(session.user, "escalations.assign", request);
         if (forbidden) return forbidden;
-        if (typeof body.assigneeId !== "string" || !body.assigneeId) {
-          return NextResponse.json({ error: "Choose who should handle this escalation." }, { status: 400 });
+        const requestedIds = Array.isArray(body.assigneeIds)
+          ? body.assigneeIds.filter(
+              (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+            )
+          : typeof body.assigneeId === "string" && body.assigneeId
+            ? [body.assigneeId]
+            : [];
+        if (requestedIds.length === 0) {
+          return NextResponse.json(
+            { error: "Choose at least one team member to handle this escalation." },
+            { status: 400 },
+          );
         }
-        await assignEscalation({ workspaceId, escalationId: id, assigneeId: body.assigneeId, actor });
+        await assignEscalation({
+          workspaceId,
+          escalationId: id,
+          assigneeId: requestedIds[0],
+          assigneeIds: requestedIds,
+          actor,
+        });
         break;
       }
       case "resolve": {
         if (typeof body.outcome !== "string" || !ESCALATION_OUTCOMES.includes(body.outcome as EscalationOutcome)) {
           return NextResponse.json({ error: "Choose how to resolve: HANDED_BACK, CLOSED or RESOLVED." }, { status: 400 });
         }
-        const current = await prisma.escalation.findFirst({ where: { id, workspaceId }, select: { assigneeId: true } });
-        // Agents resolve their own escalations; managers can resolve anyone's.
-        if (current?.assigneeId && current.assigneeId !== actor.id && !can(session.user, "escalations.assign")) {
-          return NextResponse.json({ error: "Only the team member handling this escalation or a manager can resolve it." }, { status: 403 });
+        const current = await prisma.escalation.findFirst({
+          where: { id, workspaceId },
+          select: { assigneeId: true, assigneeIds: true },
+        });
+        const assignedSet = new Set([
+          ...(current?.assigneeId ? [current.assigneeId] : []),
+          ...(current?.assigneeIds ?? []),
+        ]);
+        // Any assigned member resolves their own escalation; managers can resolve anyone's.
+        if (assignedSet.size > 0 && !assignedSet.has(actor.id) && !can(session.user, "escalations.assign")) {
+          return NextResponse.json({ error: "Only an assigned team member or a manager can resolve this escalation." }, { status: 403 });
         }
         await resolveEscalation({
           workspaceId,

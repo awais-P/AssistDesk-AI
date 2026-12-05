@@ -97,7 +97,22 @@ type WorkspaceSourceOption = {
     id: string;
     name: string;
   } | null;
+  agentIds?: string[];
+  agents?: Array<{
+    id: string;
+    name: string;
+  }>;
 };
+
+function optionAgentIds(item: WorkspaceSourceOption) {
+  if (item.agentIds && item.agentIds.length > 0) return item.agentIds;
+  return item.agentId ? [item.agentId] : [];
+}
+
+function optionAgentNames(item: WorkspaceSourceOption) {
+  if (item.agents && item.agents.length > 0) return item.agents.map((agent) => agent.name);
+  return item.agent ? [item.agent.name] : [];
+}
 
 type SourceModalType = "TEXT" | "URL" | "FILE";
 
@@ -751,7 +766,9 @@ export function AgentConfigurationWorkspace({
         }
 
         const data = (await response.json()) as {
-          knowledgeSources?: Array<KnowledgeSourceItem & { agentId: string | null }>;
+          knowledgeSources?: Array<
+            KnowledgeSourceItem & { agentId?: string | null; agentIds?: string[] }
+          >;
         };
 
         if (!data.knowledgeSources) {
@@ -760,7 +777,10 @@ export function AgentConfigurationWorkspace({
 
         setSources(
           data.knowledgeSources
-            .filter((source) => source.agentId === agent.id)
+            .filter(
+              (source) =>
+                source.agentIds?.includes(agent.id) || source.agentId === agent.id,
+            )
             .map(toSourceItem),
         );
       } catch {
@@ -1051,6 +1071,8 @@ export function AgentConfigurationWorkspace({
             status: savedSource.status,
             agentId: agent.id,
             agent: { id: agent.id, name: agent.name },
+            agentIds: [agent.id],
+            agents: [{ id: agent.id, name: agent.name }],
           },
           ...current,
         ]);
@@ -1084,11 +1106,16 @@ export function AgentConfigurationWorkspace({
       const response = await fetch(`/api/knowledge-sources/${sourceId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agentId: agent.id }),
+        body: JSON.stringify({ attachAgentId: agent.id }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
-        knowledgeSource?: KnowledgeSourceItem;
+        knowledgeSource?: KnowledgeSourceItem & {
+          agentId?: string | null;
+          agent?: { id: string; name: string } | null;
+          agentIds?: string[];
+          agents?: Array<{ id: string; name: string }>;
+        };
       };
 
       if (!response.ok || !data.knowledgeSource) {
@@ -1096,12 +1123,25 @@ export function AgentConfigurationWorkspace({
         return;
       }
 
-      const attached = toSourceItem(data.knowledgeSource);
+      const nextSource = data.knowledgeSource;
+      const attached = toSourceItem(nextSource);
       setSources((current) => [attached, ...current.filter((item) => item.id !== attached.id)]);
       setWorkspaceSourceList((current) =>
         current.map((item) =>
           item.id === attached.id
-            ? { ...item, agentId: agent.id, agent: { id: agent.id, name: agent.name } }
+            ? {
+                ...item,
+                agentId: nextSource.agentId ?? item.agentId ?? agent.id,
+                agent: nextSource.agent ?? item.agent ?? { id: agent.id, name: agent.name },
+                agentIds: nextSource.agentIds ?? [...new Set([...optionAgentIds(item), agent.id])],
+                agents:
+                  nextSource.agents ?? [
+                    ...(item.agents ?? []),
+                    ...(optionAgentIds(item).includes(agent.id)
+                      ? []
+                      : [{ id: agent.id, name: agent.name }]),
+                  ],
+              }
             : item,
         ),
       );
@@ -1128,19 +1168,40 @@ export function AgentConfigurationWorkspace({
       const response = await fetch(`/api/knowledge-sources/${sourceId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agentId: null }),
+        body: JSON.stringify({ detachAgentId: agent.id }),
       });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        knowledgeSource?: {
+          agentId?: string | null;
+          agent?: { id: string; name: string } | null;
+          agentIds?: string[];
+          agents?: Array<{ id: string; name: string }>;
+        };
+      };
 
       if (!response.ok) {
         setSourceError(data.error ?? "Unable to detach this source right now.");
         return;
       }
 
+      const nextSource = data.knowledgeSource;
       setSources((current) => current.filter((item) => item.id !== sourceId));
       setWorkspaceSourceList((current) =>
         current.map((item) =>
-          item.id === sourceId ? { ...item, agentId: null, agent: null } : item,
+          item.id === sourceId
+            ? {
+                ...item,
+                agentId: nextSource?.agentId ?? null,
+                agent: nextSource?.agent ?? null,
+                agentIds:
+                  nextSource?.agentIds ??
+                  optionAgentIds(item).filter((id) => id !== agent.id),
+                agents:
+                  nextSource?.agents ??
+                  (item.agents ?? []).filter((linked) => linked.id !== agent.id),
+              }
+            : item,
         ),
       );
       setSourceSuccess("Source detached from this agent. It remains available in your Knowledge Base.");
@@ -2246,42 +2307,43 @@ export function AgentConfigurationWorkspace({
               <p className="text-sm text-slate-400">
                 Attach a source you already added in Knowledge Base so this agent can search it.
               </p>
-              {workspaceSourceList.filter((item) => item.agentId !== agent.id).length === 0 ? (
+              {workspaceSourceList.filter((item) => !optionAgentIds(item).includes(agent.id)).length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-white/10 bg-[#0c0c0c] px-4 py-8 text-center text-sm text-slate-400">
-                  No other sources found in your workspace Knowledge Base.
+                  All workspace knowledge sources are already attached to this agent.
                 </div>
               ) : (
                 <div className="max-h-[340px] space-y-2.5 overflow-y-auto pr-1">
                   {workspaceSourceList
-                    .filter((item) => item.agentId !== agent.id)
-                    .map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#111111] px-4 py-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-white">
-                            {item.title}
-                          </p>
-                          <p className="mt-1 text-xs text-slate-400">
-                            {item.type} · {formatSourceStatus(item.status)} ·{" "}
-                            {item.agent ? `Currently on ${item.agent.name}` : "Unassigned"}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={Boolean(assigningSourceId)}
-                          onClick={() => void handleAssignExistingSource(item.id)}
-                          className="pressable shrink-0 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] transition hover:bg-neutral-200 disabled:bg-neutral-400"
+                    .filter((item) => !optionAgentIds(item).includes(agent.id))
+                    .map((item) => {
+                      const linkedNames = optionAgentNames(item);
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#111111] px-4 py-3"
                         >
-                          {assigningSourceId === item.id
-                            ? "Attaching..."
-                            : item.agent
-                              ? "Move to agent"
-                              : "Attach"}
-                        </button>
-                      </div>
-                    ))}
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-white">
+                              {item.title}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-400">
+                              {item.type} · {formatSourceStatus(item.status)} ·{" "}
+                              {linkedNames.length > 0
+                                ? `Attached to ${linkedNames.join(", ")}`
+                                : "Unassigned"}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={Boolean(assigningSourceId)}
+                            onClick={() => void handleAssignExistingSource(item.id)}
+                            className="pressable shrink-0 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] transition hover:bg-neutral-200 disabled:bg-neutral-400"
+                          >
+                            {assigningSourceId === item.id ? "Attaching..." : "Attach"}
+                          </button>
+                        </div>
+                      );
+                    })}
                 </div>
               )}
             </div>

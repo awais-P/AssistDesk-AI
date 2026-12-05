@@ -14,6 +14,9 @@ type AlertSettings = {
   notifyEmails: string[];
   slackWebhookUrl: string | null;
   slackConfigured: boolean;
+  otherSlackWebhookUrl?: string | null;
+  otherSlackConfigured?: boolean;
+  slackMatchesOther?: boolean;
   urgentOnly: boolean;
   routing: Routing;
   routingUserIds: string[];
@@ -38,7 +41,7 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
   const [members, setMembers] = useState<string[]>([]);
   const [onlineOnly, setOnlineOnly] = useState(true);
   const [skillRules, setSkillRules] = useState<SkillRule[]>([]);
-  const [busy, setBusy] = useState<"save" | "test" | null>(null);
+  const [busy, setBusy] = useState<"save" | "test" | "copySlack" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -100,6 +103,30 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
             ? "Saved. New escalations are matched to team skills first, with round-robin fallback."
             : "Saved. New escalations wait in the shared queue and the team is alerted.",
       );
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function copySlackFromLeads() {
+    setBusy("copySlack");
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/escalations/alerts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ useLeadsSlackWebhook: true }),
+      });
+      const body = (await response.json().catch(() => ({}))) as Partial<Loaded> & { error?: string };
+      if (!response.ok || !body.settings || !body.members) {
+        setError(body.error ?? "Could not connect the Leads Slack channel.");
+        return;
+      }
+      setLoaded(body as Loaded);
+      setSlackUrl("");
+      setRemoveSlack(false);
+      setNotice("Connected the Slack channel from Leads.");
     } finally {
       setBusy(null);
     }
@@ -201,6 +228,26 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
             ) : null}
           </div>
           {removeSlack ? <p className="mt-1 text-sm text-amber-300">Slack alerts will stop when you save.</p> : null}
+          {saved.otherSlackConfigured && (!saved.slackConfigured || !saved.slackMatchesOther || removeSlack) ? (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/50 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-300">Slack channel already set up in Leads</p>
+                <p className="mt-0.5 break-all font-mono text-xs text-slate-400">{saved.otherSlackWebhookUrl}</p>
+              </div>
+              {canManage ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => void copySlackFromLeads()}
+                  className={`${buttonClass} shrink-0 border border-white/20 bg-white/10 text-white hover:bg-white/20`}
+                >
+                  {busy === "copySlack" ? "Connecting..." : "Use Leads Slack channel"}
+                </button>
+              ) : null}
+            </div>
+          ) : saved.otherSlackConfigured && saved.slackConfigured && saved.slackMatchesOther && !removeSlack ? (
+            <p className="mt-1.5 text-xs text-slate-400">Using the same Slack channel as Leads.</p>
+          ) : null}
         </div>
 
         <label htmlFor="esc-alert-urgent" className="flex items-start justify-between gap-6">

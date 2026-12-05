@@ -14,8 +14,8 @@ import { isPlatformEmailConfigured } from "@/src/lib/mailer";
 import { can } from "@/src/lib/permissions";
 import { PRESENCE_WINDOW_MS } from "@/src/lib/presence";
 import { prisma } from "@/src/lib/prisma";
-import { encryptSecret } from "@/src/lib/secrets";
-import { SLACK_WEBHOOK_PATTERN, maskSlackUrl } from "@/src/lib/slack-webhook";
+import { decryptSecret, encryptSecret } from "@/src/lib/secrets";
+import { SLACK_WEBHOOK_PATTERN, maskSlackUrl, slackWebhooksMatch } from "@/src/lib/slack-webhook";
 
 const MAX_NOTIFY_EMAILS = 10;
 const MAX_ROUTING_MEMBERS = 50;
@@ -27,6 +27,7 @@ async function readAlertSettings(workspaceId: string) {
       select: {
         escalationNotifyEmails: true,
         escalationSlackWebhookUrl: true,
+        leadSlackWebhookUrl: true,
         escalationAlertUrgentOnly: true,
         escalationRouting: true,
         escalationRoutingUserIds: true,
@@ -42,11 +43,16 @@ async function readAlertSettings(workspaceId: string) {
   ]);
   const onlineSince = Date.now() - PRESENCE_WINDOW_MS;
 
+  const otherSlackWebhookUrl = maskSlackUrl(settings?.leadSlackWebhookUrl);
+
   return {
     settings: {
       notifyEmails: settings?.escalationNotifyEmails ?? [],
       slackWebhookUrl: maskSlackUrl(settings?.escalationSlackWebhookUrl),
       slackConfigured: Boolean(settings?.escalationSlackWebhookUrl),
+      otherSlackWebhookUrl,
+      otherSlackConfigured: Boolean(otherSlackWebhookUrl),
+      slackMatchesOther: slackWebhooksMatch(settings?.escalationSlackWebhookUrl, settings?.leadSlackWebhookUrl),
       urgentOnly: settings?.escalationAlertUrgentOnly ?? false,
       routing: (settings?.escalationRouting ?? "QUEUE") as EscalationRouting,
       routingUserIds: settings?.escalationRoutingUserIds ?? [],
@@ -81,6 +87,7 @@ export async function GET() {
 type AlertPayload = {
   notifyEmails?: unknown;
   slackWebhookUrl?: unknown;
+  useLeadsSlackWebhook?: unknown;
   urgentOnly?: unknown;
   routing?: unknown;
   routingUserIds?: unknown;
@@ -140,6 +147,22 @@ export async function PATCH(request: Request) {
     }
 
     data.escalationSlackWebhookUrl = url ? encryptSecret(url) : null;
+  } else if (body.useLeadsSlackWebhook !== undefined) {
+    if (body.useLeadsSlackWebhook !== true) {
+      return NextResponse.json({ error: "useLeadsSlackWebhook must be true." }, { status: 400 });
+    }
+
+    const existing = await prisma.workspaceSetting.findUnique({
+      where: { workspaceId },
+      select: { leadSlackWebhookUrl: true },
+    });
+    const decrypted = decryptSecret(existing?.leadSlackWebhookUrl ?? null);
+
+    if (!decrypted || !SLACK_WEBHOOK_PATTERN.test(decrypted)) {
+      return NextResponse.json({ error: "Add and save a Slack webhook in Leads Settings first." }, { status: 400 });
+    }
+
+    data.escalationSlackWebhookUrl = encryptSecret(decrypted);
   }
 
   for (const [key, field] of [

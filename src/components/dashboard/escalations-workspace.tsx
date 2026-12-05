@@ -93,6 +93,8 @@ export function EscalationsWorkspace({ initialView, focusId }: { initialView: Es
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [assignPickerId, setAssignPickerId] = useState<string | null>(null);
+  const [assignDraftIds, setAssignDraftIds] = useState<string[]>([]);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string>("HANDED_BACK");
   const [note, setNote] = useState("");
@@ -249,7 +251,14 @@ export function EscalationsWorkspace({ initialView, focusId }: { initialView: Es
         ) : null}
 
         {items.map((item) => {
-          const mine = item.assignee?.id === me?.id;
+          const itemAssignees =
+            item.assignees && item.assignees.length > 0
+              ? item.assignees
+              : item.assignee
+                ? [item.assignee]
+                : [];
+          const mine = Boolean(me?.id && itemAssignees.some((member) => member.id === me.id));
+          const assigneeSummary = itemAssignees.map((member) => member.fullName).join(", ");
           const open = item.status !== "RESOLVED";
           const dueIn = item.slaDueAt && item.status === "PENDING" ? minutesUntil(item.slaDueAt, now) : null;
           const mood = moodText(item.sentimentScore);
@@ -288,12 +297,28 @@ export function EscalationsWorkspace({ initialView, focusId }: { initialView: Es
                       {dueIn < 0 ? `Overdue by ${Math.abs(dueIn)} min` : `Accept within ${dueIn} min`}
                     </p>
                   ) : null}
-                  {item.assignee && item.status === "PENDING" ? (
-                    <p className={mine ? "font-semibold text-white" : ""}>{mine ? "Assigned to you: accept to take it" : `Assigned to ${item.assignee.fullName}, not accepted yet`}</p>
+                  {itemAssignees.length > 0 && item.status === "PENDING" ? (
+                    <p className={mine ? "font-semibold text-white" : ""}>
+                      {mine
+                        ? itemAssignees.length > 1
+                          ? `Assigned to ${assigneeSummary}: accept to take it`
+                          : "Assigned to you: accept to take it"
+                        : `Assigned to ${assigneeSummary}, not accepted yet`}
+                    </p>
                   ) : null}
-                  {item.assignee && item.status === "ACCEPTED" ? <p>{mine ? "You are handling this" : `${item.assignee.fullName} is handling this`}</p> : null}
-                  {item.assignee && !open ? <p>Handled by {mine ? "you" : item.assignee.fullName}</p> : null}
-                  {!item.assignee && open ? <p>Unassigned</p> : null}
+                  {itemAssignees.length > 0 && item.status === "ACCEPTED" ? (
+                    <p>
+                      {itemAssignees.length > 1
+                        ? `${assigneeSummary} are handling this`
+                        : mine
+                          ? "You are handling this"
+                          : `${assigneeSummary} is handling this`}
+                    </p>
+                  ) : null}
+                  {itemAssignees.length > 0 && !open ? (
+                    <p>Handled by {itemAssignees.length === 1 && mine ? "you" : assigneeSummary}</p>
+                  ) : null}
+                  {itemAssignees.length === 0 && open ? <p>Unassigned</p> : null}
                   {item.resolution ? (
                     <p>
                       {resolutionLabels[item.resolution] ?? item.resolution}
@@ -340,31 +365,91 @@ export function EscalationsWorkspace({ initialView, focusId }: { initialView: Es
                   </button>
                 ) : null}
                 {open && isManager ? (
-                  <>
-                    <label htmlFor={`assign-${item.id}`} className="sr-only">
-                      Assign to
-                    </label>
-                    <select
-                      id={`assign-${item.id}`}
-                      value=""
+                  <div className="relative">
+                    <button
+                      type="button"
                       disabled={isBusy}
-                      onChange={(event) => {
-                        const member = data?.members.find((entry) => entry.id === event.target.value);
-                        if (member) void act(item.id, { action: "assign", assigneeId: member.id }, `Assigned to ${member.fullName}.`);
+                      aria-expanded={assignPickerId === item.id}
+                      onClick={() => {
+                        if (assignPickerId === item.id) {
+                          setAssignPickerId(null);
+                        } else {
+                          setAssignPickerId(item.id);
+                          setAssignDraftIds(itemAssignees.map((member) => member.id));
+                        }
                       }}
                       className={selectClass}
                     >
-                      <option value="">Assign to...</option>
-                      {data?.members.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {member.fullName}
-                          {member.id === me?.id ? " (you)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </>
+                      {itemAssignees.length > 0
+                        ? `Assignees (${itemAssignees.length})`
+                        : "Assign to..."}
+                    </button>
+                    {assignPickerId === item.id ? (
+                      <div className="absolute left-0 top-11 z-30 w-64 rounded-xl border border-white/15 bg-[#0e0e0e] p-3 shadow-2xl">
+                        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                          Assign team members
+                        </p>
+                        <div className="max-h-48 space-y-1.5 overflow-y-auto">
+                          {data?.members.map((member) => {
+                            const checked = assignDraftIds.includes(member.id);
+                            return (
+                              <label
+                                key={member.id}
+                                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-200 hover:bg-white/5"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(event) => {
+                                    setAssignDraftIds((current) =>
+                                      event.target.checked
+                                        ? [...current, member.id]
+                                        : current.filter((id) => id !== member.id),
+                                    );
+                                  }}
+                                />
+                                <span className="min-w-0 flex-1 truncate">
+                                  {member.fullName}
+                                  {member.id === me?.id ? " (you)" : ""}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <div className="mt-3 flex items-center justify-end gap-2 border-t border-white/10 pt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setAssignPickerId(null)}
+                            className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-slate-300 hover:bg-white/5"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy || assignDraftIds.length === 0}
+                            onClick={() => {
+                              const names = (data?.members ?? [])
+                                .filter((member) => assignDraftIds.includes(member.id))
+                                .map((member) => member.fullName)
+                                .join(", ");
+                              void act(
+                                item.id,
+                                { action: "assign", assigneeIds: assignDraftIds },
+                                `Assigned to ${names || "selected team members"}.`,
+                              ).then((ok) => {
+                                if (ok) setAssignPickerId(null);
+                              });
+                            }}
+                            className="rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-black hover:bg-neutral-200 disabled:opacity-50"
+                          >
+                            Apply ({assignDraftIds.length})
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
-                {open && (mine || isManager || !item.assignee) ? (
+                {open && (mine || isManager || itemAssignees.length === 0) ? (
                   <button
                     type="button"
                     disabled={isBusy}

@@ -5,6 +5,7 @@ import { getCurrentSession } from "@/src/lib/auth";
 import { checkLimit, limitMessage } from "@/src/lib/billing";
 import { consumeRateLimit, RATE_LIMITS, tooManyRequests } from "@/src/lib/rate-limit";
 import { hydrateKnowledgeSources } from "@/src/lib/knowledge-runtime";
+import { mergeAgentKnowledgeSources } from "@/src/lib/knowledge-agents";
 import {
   type ConversationTurn,
   generateAgentReply,
@@ -96,9 +97,11 @@ export async function POST(
     omit: { apiKey: false },
     include: {
       knowledgeSources: {
-        orderBy: {
-          createdAt: "desc",
-        },
+        orderBy: { createdAt: "desc" },
+      },
+      knowledgeSourceLinks: {
+        orderBy: { createdAt: "desc" },
+        include: { source: true },
       },
     },
   });
@@ -110,6 +113,11 @@ export async function POST(
     );
   }
 
+  const knowledgeSources = mergeAgentKnowledgeSources(
+    agent.knowledgeSources,
+    agent.knowledgeSourceLinks,
+  );
+
   // Latency: everything after the checks runs inside `produce`, which can stream.
   const produce = async (rawStream?: ReplyStream) => {
     const startedAt = Date.now();
@@ -119,7 +127,7 @@ export async function POST(
     // actions that change something (tickets, bookings, leads, HTTP writes) are only simulated.
     const [hydratedSources, toolset, settings] = await Promise.all([
       hydrateKnowledgeSources(
-        agent.knowledgeSources.map((source) => ({
+        knowledgeSources.map((source) => ({
           id: source.id,
           title: source.title,
           type: source.type,

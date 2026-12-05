@@ -13,6 +13,13 @@ export function maskSlackUrl(stored: string | null | undefined) {
   return url ? `https://hooks.slack.com/services/…${url.slice(-6)}` : null;
 }
 
+/** Compare two stored (encrypted or plain) Slack webhook URLs safely without exposing plaintext. */
+export function slackWebhooksMatch(first: string | null | undefined, second: string | null | undefined) {
+  const firstPlain = decryptSecret(first ?? null);
+  const secondPlain = decryptSecret(second ?? null);
+  return Boolean(firstPlain && secondPlain && firstPlain === secondPlain);
+}
+
 export async function postToSlack(webhookUrl: string, text: string) {
   if (!/^https:\/\/hooks\.slack\.com\/services\//.test(webhookUrl)) {
     throw new Error("The Slack URL must be an incoming-webhook URL (https://hooks.slack.com/services/…).");

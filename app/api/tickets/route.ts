@@ -18,6 +18,7 @@ type CreateTicketPayload = {
   priority?: unknown;
   status?: unknown;
   source?: unknown;
+  assigneeId?: unknown;
 };
 
 const priorityValues = new Set<string>(Object.values(TicketPriority));
@@ -79,6 +80,20 @@ export async function POST(request: Request) {
   const initialRequest = [subject, previewText].filter(Boolean).join("\n\n");
   let ticketId = "";
 
+  const requestedAssigneeId =
+    typeof body.assigneeId === "string" && body.assigneeId.trim()
+      ? (
+          await prisma.user.findFirst({
+            where: {
+              id: body.assigneeId.trim(),
+              workspaceId: session.user.workspaceId,
+              isActive: true,
+            },
+            select: { id: true },
+          })
+        )?.id ?? null
+      : null;
+
   try {
     ticketId = await createTicketWithMessage({
       workspaceId: session.user.workspaceId,
@@ -90,7 +105,7 @@ export async function POST(request: Request) {
       priority: (body.priority as TicketPriority | undefined) ?? "MEDIUM",
       status: (body.status as TicketStatus | undefined) ?? "OPEN",
       source: (body.source as TicketSource | undefined) ?? "WEB",
-      assigneeId: session.user.id,
+      assigneeId: requestedAssigneeId,
       createdById: session.user.id,
     });
   } catch (error) {

@@ -1,4 +1,5 @@
 import { Prisma } from "@/app/generated/prisma/client";
+import { findActiveSessionEscalationAssignee } from "../assignment-sync";
 import { resolveContact, type ChannelKind } from "../contacts";
 import { normalizeEmail, normalizePhone } from "../identity";
 import { retrieveKnowledgeMatches } from "../knowledge-runtime";
@@ -255,6 +256,10 @@ const createTicket: BuiltInDefinition = {
 
     const inbox = await prisma.inbox.findFirst({ where: { workspaceId: ctx.workspaceId }, orderBy: { createdAt: "asc" }, select: { id: true, ticketPrefix: true } });
     const source = ctx.channel === "WHATSAPP" ? "WHATSAPP" : ctx.channel === "SLACK" ? "SLACK" : ctx.channel === "EMAIL" ? "EMAIL" : "WEB";
+    const sessionAssigneeId = await findActiveSessionEscalationAssignee({
+      workspaceId: ctx.workspaceId,
+      sessionId: ctx.sessionId,
+    });
 
     for (let attempt = 1; ; attempt += 1) {
       const last = await prisma.ticket.findFirst({ where: { workspaceId: ctx.workspaceId }, orderBy: { ticketNumber: "desc" }, select: { ticketNumber: true } });
@@ -264,6 +269,7 @@ const createTicket: BuiltInDefinition = {
           data: {
             workspaceId: ctx.workspaceId,
             inboxId: inbox?.id ?? null,
+            assigneeId: sessionAssigneeId,
             ticketNumber: (last?.ticketNumber ?? 458102) + 1,
             subject,
             previewText: description.slice(0, 300),
@@ -304,6 +310,12 @@ const createTicket: BuiltInDefinition = {
             metadata: { ticketId: ticket.id },
           });
         }
+
+        const { processIncomingTicket } = await import("../ticket-workflow");
+        await processIncomingTicket(ticket.id, {
+          skipAiReply: true,
+          preferredAgentId: ctx.agentId,
+        }).catch((err) => console.warn("[create_ticket] workflow automation failed:", err));
 
         return {
           created: true,
@@ -763,6 +775,10 @@ const createSalesTicket: BuiltInDefinition = {
       select: { id: true, ticketPrefix: true },
     });
     const source = ctx.channel === "WHATSAPP" ? "WHATSAPP" : ctx.channel === "SLACK" ? "SLACK" : ctx.channel === "EMAIL" ? "EMAIL" : "WEB";
+    const sessionAssigneeId = await findActiveSessionEscalationAssignee({
+      workspaceId: ctx.workspaceId,
+      sessionId: ctx.sessionId,
+    });
     const qtyLabel = quantity && Number.isFinite(quantity) && quantity > 0 ? ` (x${quantity})` : "";
     const subject = `Sales: ${product}${qtyLabel}`.slice(0, 200);
     const summaryLines = [
@@ -787,6 +803,7 @@ const createSalesTicket: BuiltInDefinition = {
           data: {
             workspaceId: ctx.workspaceId,
             inboxId: inbox?.id ?? null,
+            assigneeId: sessionAssigneeId,
             ticketNumber: (last?.ticketNumber ?? 458102) + 1,
             subject,
             previewText: description.slice(0, 300),
@@ -838,6 +855,7 @@ const createSalesTicket: BuiltInDefinition = {
           },
           sessionId: ctx.sessionId,
           contactId,
+          ownerId: sessionAssigneeId ?? undefined,
           intentHint: `${product}${qtyLabel}${estimatedValue ? ` — ${estimatedValue}` : ""}`.slice(0, 120),
           actorName: "AI assistant",
         }).catch((error) => console.warn("[sales-ticket] lead capture failed:", error));
@@ -860,6 +878,12 @@ const createSalesTicket: BuiltInDefinition = {
             metadata: { ticketId: ticket.id, ticketType: "SALES" },
           });
         }
+
+        const { processIncomingTicket } = await import("../ticket-workflow");
+        await processIncomingTicket(ticket.id, {
+          skipAiReply: true,
+          preferredAgentId: ctx.agentId,
+        }).catch((err) => console.warn("[create_sales_ticket] workflow automation failed:", err));
 
         return {
           created: true,

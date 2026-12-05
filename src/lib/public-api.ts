@@ -6,6 +6,13 @@ import { checkLimit, limitMessage } from "./billing";
 import { resolveContact } from "./contacts";
 import { listEscalations } from "./escalation-queries";
 import {
+  extractKnowledgeSourceAgents,
+  knowledgeSourceAgentInclude,
+  parseJsonAgentIds,
+  syncKnowledgeSourceAgents,
+  validateWorkspaceAgents,
+} from "./knowledge-agents";
+import {
   deleteStoredKnowledgeFile,
   purgeKnowledgeSourceVectors,
   queueKnowledgeSourceProcessing,
@@ -446,10 +453,31 @@ const knowledgeSelect = {
   pageCount: true,
   chunkCount: true,
   agentId: true,
+  agentLinks: knowledgeSourceAgentInclude.agentLinks,
   createdAt: true,
   updatedAt: true,
   lastSyncedAt: true,
 } as const;
+
+function formatPublicKnowledge<
+  T extends {
+    agentId: string | null;
+    agentLinks: Array<{ agent: { id: string; name: string } }>;
+  },
+>(row: T) {
+  const agents = extractKnowledgeSourceAgents({
+    agentId: row.agentId,
+    agentLinks: row.agentLinks,
+  });
+  const { agentLinks: _links, ...rest } = row;
+  void _links;
+  return {
+    ...rest,
+    agentId: row.agentId ?? agents[0]?.id ?? null,
+    agentIds: agents.map((agent) => agent.id),
+    agents,
+  };
+}
 
 export async function listKnowledgeApi(context: ApiContext, request: Request) {
   const url = new URL(request.url);
@@ -461,7 +489,7 @@ export async function listKnowledgeApi(context: ApiContext, request: Request) {
     take: limit + 1,
     ...cursorArgs(cursor),
   });
-  return ok(context, pageResult(rows, limit));
+  return ok(context, pageResult(rows.map(formatPublicKnowledge), limit));
 }
 
 export async function getKnowledgeApi(context: ApiContext, id: string) {
@@ -469,7 +497,7 @@ export async function getKnowledgeApi(context: ApiContext, id: string) {
     where: { id, workspaceId: context.workspaceId, status: { not: "DELETED" } },
     select: { ...knowledgeSelect, rawText: true, processingError: true },
   });
-  return source ? ok(context, { data: source }) : apiError(404, "not_found", "Knowledge source not found.");
+  return source ? ok(context, { data: formatPublicKnowledge(source) }) : apiError(404, "not_found", "Knowledge source not found.");
 }
 
 export async function createKnowledgeApi(context: ApiContext, request: Request) {
@@ -491,7 +519,18 @@ export async function createKnowledgeApi(context: ApiContext, request: Request) 
   const sourceUrl = text(body.url ?? body.sourceUrl, 2000) || null;
   const crawlMode = body.crawl_mode === "CRAWL" || body.crawlMode === "CRAWL" ? "CRAWL" : "SINGLE";
   const maxPages = clampMaxPages(Number(body.max_pages ?? body.maxPages ?? 1), crawlMode);
-  const agentId = text(body.agent_id ?? body.agentId, 64) || null;
+  const rawAgentIds = body.agent_ids ?? body.agentIds;
+  let agentIds: string[] = [];
+  if (rawAgentIds !== undefined) {
+    try {
+      agentIds = parseJsonAgentIds(rawAgentIds).agentIds;
+    } catch {
+      return apiError(400, "invalid_agent_ids", "agent_ids must be a list of agent ids.");
+    }
+  } else {
+    const singleAgentId = text(body.agent_id ?? body.agentId, 64) || null;
+    if (singleAgentId) agentIds = [singleAgentId];
+  }
 
   if (!title) {
     return apiError(400, "missing_fields", "title is required.");
@@ -517,18 +556,18 @@ export async function createKnowledgeApi(context: ApiContext, request: Request) 
     }
   }
 
-  if (agentId) {
-    const agent = await prisma.aIAgent.findFirst({ where: { id: agentId, workspaceId: context.workspaceId }, select: { id: true } });
-
-    if (!agent) {
-      return apiError(404, "not_found", "agent_id was not found in this workspace.");
+  if (agentIds.length > 0) {
+    try {
+      await validateWorkspaceAgents(context.workspaceId, agentIds);
+    } catch {
+      return apiError(404, "not_found", "One or more agent_ids were not found in this workspace.");
     }
   }
 
   const created = await prisma.knowledgeSource.create({
     data: {
       workspaceId: context.workspaceId,
-      agentId,
+      agentId: agentIds[0] ?? null,
       title,
       type,
       status: "PENDING",
@@ -536,13 +575,16 @@ export async function createKnowledgeApi(context: ApiContext, request: Request) 
       rawText: type === "TEXT" ? rawText : null,
       crawlMode: type === "URL" ? crawlMode : "SINGLE",
       maxPages: type === "URL" ? maxPages : 1,
+      ...(agentIds.length > 0
+        ? { agentLinks: { create: agentIds.map((agentId) => ({ agentId })) } }
+        : {}),
     },
     select: knowledgeSelect,
   });
 
   queueKnowledgeSourceProcessing(created.id);
   await audit(context, request, "api.knowledge_created", `${context.actor.name} added knowledge source: ${title}`, "knowledge_source", created.id);
-  return ok(context, { data: created }, 201);
+  return ok(context, { data: formatPublicKnowledge(created) }, 201);
 }
 
 export async function updateKnowledgeApi(context: ApiContext, id: string, request: Request) {
@@ -590,8 +632,34 @@ export async function updateKnowledgeApi(context: ApiContext, id: string, reques
     shouldReindex = true;
   }
 
-  if (Object.keys(data).length === 0 && !shouldReindex) {
-    return apiError(400, "missing_fields", "Provide title, content, url, or reindex: true.");
+  let nextAgentIds: string[] | null = null;
+  const rawUpdateAgentIds = body.agent_ids ?? body.agentIds;
+  if (rawUpdateAgentIds !== undefined) {
+    try {
+      nextAgentIds = parseJsonAgentIds(rawUpdateAgentIds).agentIds;
+    } catch {
+      return apiError(400, "invalid_agent_ids", "agent_ids must be a list of agent ids.");
+    }
+  } else if (body.agent_id !== undefined || body.agentId !== undefined) {
+    const rawSingle = body.agent_id ?? body.agentId;
+    if (rawSingle !== null && typeof rawSingle !== "string") {
+      return apiError(400, "invalid_agent_id", "agent_id must be an agent id or null.");
+    }
+    const trimmed = typeof rawSingle === "string" ? rawSingle.trim() : "";
+    nextAgentIds = trimmed ? [trimmed] : [];
+  }
+
+  if (nextAgentIds !== null) {
+    try {
+      await validateWorkspaceAgents(context.workspaceId, nextAgentIds);
+    } catch {
+      return apiError(404, "not_found", "One or more agent_ids were not found in this workspace.");
+    }
+    data.agentId = nextAgentIds[0] ?? null;
+  }
+
+  if (Object.keys(data).length === 0 && !shouldReindex && nextAgentIds === null) {
+    return apiError(400, "missing_fields", "Provide title, content, url, agent_ids, or reindex: true.");
   }
 
   if (shouldReindex) {
@@ -599,9 +667,20 @@ export async function updateKnowledgeApi(context: ApiContext, id: string, reques
     data.processingError = null;
   }
 
-  const updated = await prisma.knowledgeSource.update({
+  if (Object.keys(data).length > 0) {
+    await prisma.knowledgeSource.update({
+      where: { id: existing.id },
+      data: data as never,
+      select: { id: true },
+    });
+  }
+
+  if (nextAgentIds !== null) {
+    await syncKnowledgeSourceAgents(existing.id, nextAgentIds);
+  }
+
+  const updated = await prisma.knowledgeSource.findUniqueOrThrow({
     where: { id: existing.id },
-    data: data as never,
     select: knowledgeSelect,
   });
 
@@ -610,7 +689,7 @@ export async function updateKnowledgeApi(context: ApiContext, id: string, reques
   }
 
   await audit(context, request, "api.knowledge_updated", `${context.actor.name} updated knowledge source ${updated.title}`, "knowledge_source", updated.id);
-  return ok(context, { data: updated });
+  return ok(context, { data: formatPublicKnowledge(updated) });
 }
 
 export async function deleteKnowledgeApi(context: ApiContext, id: string, request: Request) {

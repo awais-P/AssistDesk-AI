@@ -3,6 +3,7 @@ import { runAgentReply } from "./agent-engine/run-agent";
 import { AI_LIMIT_NOTICE, aiReplyAllowed } from "./billing";
 import { safeTimeZone } from "./analytics-math";
 import { hydrateKnowledgeSources } from "./knowledge-runtime";
+import { mergeAgentKnowledgeSources } from "./knowledge-agents";
 import {
   type ConversationTurn,
   type ReplyChannel,
@@ -36,24 +37,41 @@ function describeAttachments(attachments: unknown) {
  * Loads an agent (with its encrypted key and knowledge) for answering a chat.
  */
 export async function loadAgentForReplies(agentId: string) {
-  return prisma.aIAgent.findUnique({
+  const sourceSelect = {
+    id: true,
+    title: true,
+    type: true,
+    status: true,
+    sourceUrl: true,
+    rawText: true,
+  } as const;
+
+  const agent = await prisma.aIAgent.findUnique({
     where: { id: agentId },
     omit: { apiKey: false },
     include: {
       knowledgeSources: {
         where: { status: { not: "DELETED" } },
         orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          title: true,
-          type: true,
-          status: true,
-          sourceUrl: true,
-          rawText: true,
-        },
+        select: sourceSelect,
+      },
+      knowledgeSourceLinks: {
+        where: { source: { status: { not: "DELETED" } } },
+        orderBy: { createdAt: "desc" },
+        select: { source: { select: sourceSelect } },
       },
     },
   });
+
+  if (!agent) {
+    return null;
+  }
+
+  const { knowledgeSourceLinks, ...rest } = agent;
+  return {
+    ...rest,
+    knowledgeSources: mergeAgentKnowledgeSources(agent.knowledgeSources, knowledgeSourceLinks),
+  };
 }
 
 export type ReplyAgent = NonNullable<Awaited<ReturnType<typeof loadAgentForReplies>>>;

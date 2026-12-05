@@ -33,7 +33,7 @@ export const PLANS: PlanDefinition[] = [
     limits: { aiReplies: 100, agents: 1, chatbots: 1, seats: 2, knowledgeSources: 1 },
     knowledgeWords: 2000,
     includes: { actions: false, escalations: false },
-    features: ["1 AI assistant on your website", "1 knowledge source (up to 2,000 words)", "Tickets and email", "No AI actions or escalations"],
+    features: ["1 AI assistant on your website", "1 knowledge source (up to 2,000 words)", "Tickets and email", "AI opens tickets from chat", "No other AI actions, no escalations"],
   },
   {
     key: "STARTER",

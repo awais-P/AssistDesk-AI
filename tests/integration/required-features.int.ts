@@ -75,13 +75,14 @@ afterAll(async () => {
 });
 
 describe("IT-42 required features against PostgreSQL", () => {
-  it("IT-42.01 Free plan: no AI actions and no escalations; paid and pre-billing workspaces keep both", async () => {
+  it("IT-42.01 Free plan: only the ticket actions and no escalations; paid and pre-billing workspaces keep everything", async () => {
     expect(await planIncludes(ids.free, "actions")).toBe(false);
     expect(await planIncludes(ids.free, "escalations")).toBe(false);
     expect(await planIncludes(ids.paid, "actions")).toBe(true);
     expect(await planIncludes(ids.legacy, "escalations")).toBe(true);
 
-    expect((await loadAgentToolset(ids.free, ids.freeAgent)).tools).toEqual([]);
+    // Free: only the ticket actions (open a ticket from chat, look up its status).
+    expect((await loadAgentToolset(ids.free, ids.freeAgent)).tools.map((tool) => tool.key).sort()).toEqual(["create_sales_ticket", "create_ticket", "lookup_ticket_status"]);
     expect((await loadAgentToolset(ids.paid, ids.paidAgent)).tools.length).toBeGreaterThan(5);
 
     // "I want to talk to a human" escalates on a paid plan, not on Free (the team can still take over).

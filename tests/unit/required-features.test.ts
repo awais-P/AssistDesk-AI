@@ -12,12 +12,12 @@ const NL = String.fromCharCode(10);
 
 /** The six "required missing features" of 6 Dec 2026 (see CHANGELOG). */
 describe("UT-87 required features: free tier, chat avatars, live pages, topics, AI lead detection, tickets from chat", () => {
-  it("UT-87.01 the Free plan is one assistant, one knowledge source of up to 2,000 words, no actions and no escalations", () => {
+  it("UT-87.01 the Free plan is one assistant, one knowledge source of up to 2,000 words, tickets from chat but no other actions, and no escalations", () => {
     const free = PLAN_BY_KEY.get("FREE")!;
     expect(free.limits).toMatchObject({ agents: 1, chatbots: 1, knowledgeSources: 1 });
     expect(free.knowledgeWords).toBe(2000);
     expect(free.includes).toEqual({ actions: false, escalations: false });
-    expect(free.features).toContain("No AI actions or escalations");
+    expect(free.features).toEqual(expect.arrayContaining(["AI opens tickets from chat", "No other AI actions, no escalations"]));
 
     for (const key of ["STARTER", "GROWTH", "BUSINESS"] as const) {
       const plan = PLAN_BY_KEY.get(key)!;

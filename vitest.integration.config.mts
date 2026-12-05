@@ -32,6 +32,10 @@ export default defineConfig({
       // The tests' mock APIs listen on 127.0.0.1.
       ASSISTDESK_ALLOW_PRIVATE_TOOLS: "true",
       ASSISTDESK_ALLOW_PRIVATE_WEBHOOKS: "true",
+      // Topic detection runs on a timer after customer messages; tests call it directly.
+      ASSISTDESK_TOPIC_DETECTION: "off",
+      // The AI buying-intent check (lead detection) needs an AI; tests that use it mock the answer.
+      ASSISTDESK_AI_LEAD_DETECTION: "off",
     },
   },
 });

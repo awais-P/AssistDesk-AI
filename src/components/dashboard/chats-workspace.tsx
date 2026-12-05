@@ -47,6 +47,7 @@ type ReplyResponse = {
     sender: ChatSender;
     content: string;
     authorName: string | null;
+    authorAvatarUrl?: string | null;
     attachments?: ChatAttachmentItem[];
     createdAt: string;
   };
@@ -84,6 +85,8 @@ type SessionContext = {
     closedReason: string | null;
     resolution: string | null;
     summary: string | null;
+    topic?: string | null;
+    topicUpdatedAt?: string | null;
     messageCount: number;
     aiMessageCount: number;
     previousSessionId: string | null;
@@ -264,6 +267,28 @@ function hasPresence(channel: string) {
 }
 
 /** FR-6.1 / FR-6.2: the customer's avatar, with a dot while they have the chat open. */
+/** A team member's profile picture next to their reply, or their initials. */
+function TeamMemberAvatar({ name, url }: { name: string; url: string | null | undefined }) {
+  const [broken, setBroken] = useState(false);
+
+  if (url && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- avatars come from the workspace's own uploads or Cloudinary
+      <img src={url} alt="" aria-hidden="true" onError={() => setBroken(true)} className="h-5 w-5 shrink-0 rounded-full object-cover" />
+    );
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white"
+      style={{ backgroundColor: avatarColor(name) }}
+    >
+      {avatarInitials(name)}
+    </span>
+  );
+}
+
 function CustomerAvatar({
   session,
   online,
@@ -413,6 +438,9 @@ const eventLabels: Record<string, string> = {
   AI_FALLBACK_REPLY: "AI fallback reply",
   WEAK_REPLY_FLAGGED: "Weak AI reply flagged",
   VOICE_CALL_STARTED: "Voice call started",
+  TOPIC_CHANGED: "Topic changed",
+  TICKET_CREATED: "Ticket opened",
+  TICKET_REPLY: "Team replied on the ticket",
   ESCALATION_ROUTED: "Assigned by round-robin",
   ESCALATION_SLA_BREACHED: "Response time missed",
   REFUND_REQUESTED: "Refund requested",
@@ -1236,6 +1264,21 @@ function ContextPanel({
             Continues an earlier conversation
           </button>
         ) : null}
+      </PanelSection>
+
+      <PanelSection title="Current topic">
+        {info.topic ? (
+          <p className="text-sm font-medium text-white">
+            {info.topic}
+            {info.topicUpdatedAt ? (
+              <span className="mt-1 block text-xs font-normal text-slate-500">
+                Updated {new Date(info.topicUpdatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+              </span>
+            ) : null}
+          </p>
+        ) : (
+          <p className="text-sm text-slate-500">Set after the customer&apos;s first message; it changes when they move to another subject.</p>
+        )}
       </PanelSection>
 
       <PanelSection
@@ -2125,6 +2168,7 @@ export function ChatsWorkspace({
         sender: data.message.sender,
         content: data.message.content,
         authorName: data.message.authorName,
+        authorAvatarUrl: data.message.authorAvatarUrl ?? null,
         attachments: data.message.attachments ?? [],
         createdAt: data.message.createdAt,
       };
@@ -2505,6 +2549,11 @@ export function ChatsWorkspace({
                         {relative(session.lastActivityAt)}
                       </span>
                     </div>
+                    {session.topic ? (
+                      <p className="mt-0.5 truncate text-xs font-medium text-sky-300" title={`Topic: ${session.topic}`}>
+                        {session.topic}
+                      </p>
+                    ) : null}
                     <p className="mt-1 truncate text-sm text-slate-400">
                       {messagePreview(session)}
                     </p>
@@ -2813,7 +2862,8 @@ export function ChatsWorkspace({
                       className={`flex flex-col ${fromCustomer ? "items-start" : "items-end"}`}
                     >
                       {author ? (
-                        <p className="mb-1 px-1 text-xs text-slate-500">
+                        <p className="mb-1 flex items-center gap-1.5 px-1 text-xs text-slate-500">
+                          {message.sender === "AGENT" ? <TeamMemberAvatar name={author} url={message.authorAvatarUrl} /> : null}
                           {author}
                           {fromAi ? " · AI" : ""}
                         </p>

@@ -17,6 +17,7 @@ import {
   parseLeadForm,
   shouldPromptLead,
 } from "./lead-form";
+import { detectLeadIntent, loadLeadDetectionSettings } from "./lead-detection";
 import { generateCompletion, toRuntimeAgent } from "./llm-runtime";
 import { sendTeamEmail } from "./mailer";
 import { postToSlack } from "./slack-webhook";
@@ -135,6 +136,21 @@ export async function recordLeadEvent(
   });
 }
 
+/** An intent found by the AI check is stored as "AI: what they want" (lead-detection.ts). */
+function aiInterest(hint: string) {
+  return hint.startsWith("AI: ") ? hint.slice(4).trim() : null;
+}
+
+function intentLabel(hint: string) {
+  const ai = aiInterest(hint);
+  return ai ? `AI noticed buying interest: ${ai}` : `buying intent: "${hint}"`;
+}
+
+function intentNote(hint: string) {
+  const ai = aiInterest(hint);
+  return ai ? `${ai.charAt(0).toUpperCase()}${ai.slice(1)}${/[.!?]$/.test(ai) ? "" : "."}` : `Asked about ${hint}.`;
+}
+
 /** Signals for the score that come from the conversation and the customer's history. */
 async function engagementSignals(sessionId: string | null, contactId: string | null, intentHint?: string | null) {
   const [messages, sessionCount] = await Promise.all([
@@ -182,7 +198,7 @@ function describeSource(input: CaptureLeadInput, chatbotName?: string | null) {
     case "FORM":
       return `Submitted the lead form on ${where}.`;
     case "AUTO":
-      return `Detected automatically on ${where}${input.intentHint ? ` — buying intent: "${input.intentHint}"` : ""}.`;
+      return `Detected automatically on ${where}${input.intentHint ? ` — ${intentLabel(input.intentHint)}` : ""}.`;
     case "AI_TOOL":
       return `Captured by the AI assistant on ${where}.`;
     default:
@@ -291,7 +307,7 @@ export async function captureLead(input: CaptureLeadInput) {
           source: input.source,
           channel: input.channel,
           ownerId: inheritedOwnerId ?? null,
-          intent: input.intentHint ? `Asked about ${input.intentHint}.` : null,
+          intent: input.intentHint ? intentNote(input.intentHint) : null,
         },
         include: leadInclude,
       });
@@ -572,31 +588,51 @@ export async function evaluateLeadCapture({
   message,
   chatbotLeadForm,
   pageHost = null,
+  agentId,
 }: {
   session: LeadDecisionSession;
   message: string;
   chatbotLeadForm?: Prisma.JsonValue | null;
   pageHost?: string | null;
+  /** The AI agent answering (its "Lead detection" automation applies). Looked up from the chatbot when not given. */
+  agentId?: string | null;
 }): Promise<LeadDecision> {
   if (session.leadState) {
     return { action: "NONE" };
   }
 
   const form = parseLeadForm(chatbotLeadForm ?? null);
-  const [customerMessageCount, alreadyLead, settings] = await Promise.all([
+  const [customerMessageCount, alreadyLead, settings, resolvedAgentId] = await Promise.all([
     prisma.chatMessage.count({ where: { sessionId: session.id, sender: "USER" } }),
     hasOpenLead(session.workspaceId, session.contactId, session.customerEmail, session.customerPhone),
     prisma.workspaceSetting.findUnique({ where: { workspaceId: session.workspaceId }, select: { autoCaptureLeads: true } }),
+    agentId !== undefined
+      ? Promise.resolve(agentId)
+      : session.chatbotId
+        ? prisma.chatbot
+            .findUnique({ where: { id: session.chatbotId }, select: { agentId: true } })
+            .then((chatbot) => chatbot?.agentId ?? null)
+        : Promise.resolve(null),
   ]);
-  const intent = detectPurchaseIntent(message);
   const channel = session.channel as ChannelKind;
+  const usesForm = form.enabled && session.channel === "WEB_WIDGET";
+  const known = knownValues(session);
+  // The AI check is only worth a call when its answer changes what happens next.
+  const formWaitsForIntent = usesForm && form.trigger === "ON_INTENT" && !alreadyLead;
+  const couldAutoCapture = !usesForm && settings?.autoCaptureLeads !== false && !alreadyLead && Boolean(known.email || known.phone);
+  const intent = await detectLeadIntent({
+    agentId: resolvedAgentId,
+    sessionId: session.id,
+    message,
+    allowAi: formWaitsForIntent || couldAutoCapture,
+    settings: await loadLeadDetectionSettings(resolvedAgentId),
+  });
 
-  if (form.enabled && session.channel === "WEB_WIDGET") {
-    if (!shouldPromptLead({ form, leadState: session.leadState, customerMessageCount, message, alreadyLead })) {
+  if (usesForm) {
+    if (!shouldPromptLead({ form, leadState: session.leadState, customerMessageCount, message, alreadyLead, intent })) {
       return { action: "NONE" };
     }
 
-    const known = knownValues(session);
     const missingRequired = form.fields.filter((field) => field.required && !known[field.key]);
 
     if (missingRequired.length === 0 && (known.email || known.phone)) {
@@ -632,19 +668,13 @@ export async function evaluateLeadCapture({
       sessionId: session.id,
       contactId: session.contactId,
       type: "LEAD_FORM_SHOWN",
-      detail: `Lead form shown (${form.trigger === "ON_INTENT" ? `buying intent: "${intent}"` : form.trigger === "AFTER_MESSAGES" ? `after ${customerMessageCount} messages` : "first message"}); AI paused until it is answered.`,
+      detail: `Lead form shown (${form.trigger === "ON_INTENT" ? intentLabel(intent ?? "") : form.trigger === "AFTER_MESSAGES" ? `after ${customerMessageCount} messages` : "first message"}); AI paused until it is answered.`,
     });
 
     return { action: "PROMPT", form, prefill: known };
   }
 
-  if (settings?.autoCaptureLeads === false || !intent || alreadyLead) {
-    return { action: "NONE" };
-  }
-
-  const known = knownValues(session);
-
-  if (!known.email && !known.phone) {
+  if (!couldAutoCapture || !intent) {
     return { action: "NONE" };
   }
 

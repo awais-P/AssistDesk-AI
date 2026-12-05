@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/src/lib/use-live-refresh";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -164,6 +166,8 @@ export function LeadsWorkspace({
 }: LeadsWorkspaceProps) {
   const pathname = usePathname();
   const [state, setState] = useState(initialState);
+  // Live: new leads and status changes appear with the current filters kept.
+  useLiveRefresh("leads", () => void load(state));
   const [list, setList] = useState(initialList);
   const [searchInput, setSearchInput] = useState(initialState.q);
   const [isLoading, setIsLoading] = useState(false);

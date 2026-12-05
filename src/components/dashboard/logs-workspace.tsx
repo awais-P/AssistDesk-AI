@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { useLiveRefresh } from "@/src/lib/use-live-refresh";
 import { LogsTabs } from "./logs-tabs";
 
 type LogItem = {
@@ -104,6 +105,8 @@ export function LogsWorkspace({
   pagination,
 }: LogsWorkspaceProps) {
   const router = useRouter();
+  // Live: new automation and AI activity appears without reloading (filters and page kept).
+  useLiveRefresh("logs", () => router.refresh());
   const [isPending, startTransition] = useTransition();
   const [search, setSearch] = useState(filters.query);
   const [timeZone, setTimeZone] = useState<string | null>(null);

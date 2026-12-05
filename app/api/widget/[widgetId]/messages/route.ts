@@ -418,6 +418,7 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
     message: content,
     chatbotLeadForm: chatbot.leadForm,
     pageHost: access.isPreview ? null : access.host,
+    agentId: chatbot.agentId,
   });
   const sessionFields = {
     // Returned only when a new conversation started; the widget stores it.

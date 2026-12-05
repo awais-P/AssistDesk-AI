@@ -1,18 +1,7 @@
 import Stripe from "stripe";
 import type { Prisma, Subscription } from "@/app/generated/prisma/client";
 import { type AuditActor, SYSTEM_ACTOR, recordAudit } from "./audit";
-import {
-  type BillingInterval,
-  type LimitKey,
-  PLAN_BY_KEY,
-  type PlanKey,
-  TRIAL_DAYS,
-  TRIAL_PLAN,
-  downgradeBlockers,
-  formatPrice,
-  isPlanKey,
-  planChange,
-} from "./billing-plans";
+import { type BillingInterval, type LimitKey, PLAN_BY_KEY, type PlanKey, TRIAL_DAYS, TRIAL_PLAN, downgradeBlockers, formatPrice, countWords, isPlanKey, planChange, type PlanCapability } from "./billing-plans";
 import { createNotification } from "./notifications";
 import { prisma } from "./prisma";
 
@@ -191,6 +180,40 @@ export async function checkLimit(workspaceId: string, key: LimitKey, adding = 1)
   const since = key === "aiReplies" ? usagePeriodStart(subscription) : undefined;
   const used = await counters[key](workspaceId, since);
   return { allowed: used + adding <= limit, limit, used, plan: effective.plan };
+}
+
+/**
+ * Whether the workspace's plan includes AI actions or escalations. Workspaces that
+ * predate billing are not limited.
+ */
+export async function planIncludes(workspaceId: string, capability: PlanCapability) {
+  const { effective } = await loadPlan(workspaceId);
+
+  if (!effective.limited || !effective.plan) {
+    return true;
+  }
+
+  return PLAN_BY_KEY.get(effective.plan)!.includes[capability];
+}
+
+/**
+ * The knowledge-base word limit: how many more words a source may hold, given what the
+ * workspace's other sources already hold (null: no limit).
+ */
+export async function knowledgeWordAllowance(workspaceId: string, exceptSourceId: string) {
+  const { effective } = await loadPlan(workspaceId);
+  const limit = effective.limited && effective.plan ? PLAN_BY_KEY.get(effective.plan)!.knowledgeWords : null;
+
+  if (limit === null) {
+    return { limit: null, remaining: null, plan: effective.plan };
+  }
+
+  const others = await prisma.knowledgeSource.findMany({
+    where: { workspaceId, id: { not: exceptSourceId }, status: { in: ["PENDING", "PROCESSING", "SYNCED"] } },
+    select: { rawText: true },
+  });
+  const used = others.reduce((sum, source) => sum + countWords(source.rawText), 0);
+  return { limit, remaining: Math.max(0, limit - used), plan: effective.plan };
 }
 
 /** The message shown when a limit stops an action. */

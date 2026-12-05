@@ -157,6 +157,8 @@ type AppendMessageInput = {
   content: string;
   attachments?: Prisma.InputJsonValue;
   authorName?: string | null;
+  /** The team member's profile picture (their messages show it). */
+  authorAvatarUrl?: string | null;
   externalId?: string | null;
   /** SYSTEM notices don't count as activity (they must not keep a session alive). */
   countsAsActivity?: boolean;
@@ -176,6 +178,7 @@ export async function appendSessionMessage(input: AppendMessageInput) {
         content: input.content,
         attachments: input.attachments,
         authorName: input.authorName ?? null,
+        authorAvatarUrl: input.authorAvatarUrl ?? null,
         externalId: input.externalId ?? null,
       },
     }),
@@ -191,6 +194,19 @@ export async function appendSessionMessage(input: AppendMessageInput) {
   ]);
 
   publishConversationEvent({ workspaceId: input.workspaceId, sessionId: input.sessionId, type: "message" });
+
+  // What the conversation is about may have changed (checked in the background).
+  if (input.sender === "USER") {
+    void import("./conversation-topic").then(({ scheduleTopicRefresh }) => scheduleTopicRefresh(input.sessionId)).catch(() => undefined);
+
+    // A reply in a chat whose ticket the team answered is added to that ticket too.
+    try {
+      const { mirrorCustomerMessageToTicket } = await import("./ticket-chat");
+      await mirrorCustomerMessageToTicket({ sessionId: input.sessionId, content: input.content, authorName: input.authorName });
+    } catch (error) {
+      console.error("[ticket-chat] could not add the chat message to its ticket:", error);
+    }
+  }
 
   return message;
 }

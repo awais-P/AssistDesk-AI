@@ -320,12 +320,15 @@ export function shouldPromptLead({
   customerMessageCount,
   message,
   alreadyLead,
+  intent,
 }: {
   form: LeadFormConfig;
   leadState: string | null;
   customerMessageCount: number;
   message: string;
   alreadyLead: boolean;
+  /** Buying intent already decided (custom keywords / AI, see lead-detection.ts). */
+  intent?: string | null;
 }) {
   if (!form.enabled || leadState || alreadyLead) {
     return false;
@@ -339,7 +342,7 @@ export function shouldPromptLead({
     return customerMessageCount >= form.afterMessages;
   }
 
-  return Boolean(detectPurchaseIntent(message));
+  return Boolean(intent !== undefined ? intent : detectPurchaseIntent(message));
 }
 
 const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;

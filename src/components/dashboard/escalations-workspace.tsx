@@ -1,5 +1,7 @@
 "use client";
 
+import { PlanFeatureNotice } from "./plan-feature-notice";
+
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { channelBadgeClass, channelLabels, labelFrom } from "@/src/lib/contact-labels";
@@ -166,6 +168,7 @@ export function EscalationsWorkspace({ initialView, focusId }: { initialView: Es
 
   return (
     <div className="px-5 py-4 md:px-6">
+      <PlanFeatureNotice capability="escalations" />
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div>
           <h1 className="heading-font text-[2rem] font-bold leading-none text-white">Escalations</h1>

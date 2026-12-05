@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/src/lib/use-live-refresh";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -516,6 +518,8 @@ export function AppointmentsWorkspace() {
   const [notice, setNotice] = useState<Notice>(null);
   const [booking, setBooking] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
+  // Live: new appointments and changes appear without reloading the page.
+  useLiveRefresh("appointments", () => setReloadToken((token) => token + 1));
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

@@ -18,7 +18,7 @@
   - unit: `npm test`;
   - integration (needs a throwaway database): `npm run test:integration`;
   - browser: `npm run demo`, then `npm run test:ui`.
-- **Test IDs:** the next free IDs are **UT-87** (unit) and **IT-42** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
+- **Test IDs:** the next free IDs are **UT-88** (unit) and **IT-43** (integration). Put the ID in the test name and list it in `tests/ui/README.md`.
 - **Git:**
   - work on your own branch and push only when asked;
   - `main` gets one squashed commit without the project docs.
@@ -100,13 +100,13 @@
 - [x] **`AI Agents → Automations` Configure UI clarity**: Replaced generic `summary` textbox in `src/components/dashboard/agent-configuration-workspace.tsx` with team dropdown (`assign-to`), duration + unit picker (`ai-follow-up` / `close-ticket`), and inline error display.
 - [x] **Order placements & customer data indexing**: Connected `create_sales_ticket` chat order capture with `resolveContact` unified Contact indexing (external e-commerce store sync remains tracked in Missing Features below).
 
-### Required Missing Features
-- [ ] **Strict Free tier limits**: Enforce `1` AI assistant, `1` free KB source with word cap, and block AI tools/actions and escalations on `FREE` (`src/lib/billing-plans.ts`, `loadAgentToolset`, `escalation.ts`, `knowledge-indexing.ts`).
-- [ ] **Human agent avatars in Chat**: Render `User.avatarUrl` (already uploaded via `/api/profile/avatar`) next to human agent messages in `/dashboard/chats` and `/widget/[widgetId]`.
-- [ ] **Active hydration / live auto-refresh**: Stream live Postgres `LISTEN/NOTIFY` SSE / React Query updates into Tickets, Escalations, Leads, Refunds, and Logs instead of requiring manual refreshes.
-- [ ] **Active topic/context refresh on topic shift**: Detect topic changes mid-conversation in `session-memory.ts` and refresh `session.summary` / `memoryUpdatedAt` immediately.
-- [ ] **AI Lead Detection Tool + customizable keywords in Automations**: Add `WorkspaceSetting.leadIntentKeywords` + optional LLM intent-classifier toggle under Automations alongside `capture_lead`.
-- [ ] **Two-way Ticket ⇄ Chat replies for order tickets**: Mirror human replies made inside `/dashboard/tickets/[id]` back into the linked `ChatSession` (Widget / WhatsApp / Slack) so customers continue receiving order ticket updates in-chat and by email.
+### Required Missing Features (all done 6 Dec; details in CHANGELOG "2026-12-06 — The six required features")
+- [x] **Strict Free tier limits**: 1 assistant, 1 knowledge source of up to 2,000 words, no AI actions, no escalations (`billing-plans.ts`, `billing.ts`, `knowledge-indexing.ts`, `loadAgentToolset`, `escalation.ts`), with notices on the affected pages.
+- [x] **Human agent avatars in Chat**: stored on each team message (`ChatMessage.authorAvatarUrl`) and shown in the widget and `/dashboard/chats`.
+- [x] **Active hydration / live auto-refresh**: Tickets, ticket page, Leads, Contacts, Appointments, Refunds, Logs and Overview refresh when their data changes (`/api/live` fingerprints, `useLiveRefresh`); Escalations and Chats already did.
+- [x] **Active topic/context refresh on topic shift**: `ChatSession.topic` set and changed by a background AI check; a change is on the timeline and refreshes the summary and customer memory (`conversation-topic.ts`).
+- [x] **AI Lead Detection Tool + customizable keywords in Automations**: the per-agent **Lead Detection** automation (own keywords + AI switch) in `lead-detection.ts`, used for the lead form and automatic capture. Stored on the automation rather than `WorkspaceSetting`, so each agent can differ.
+- [x] **Two-way Ticket ⇄ Chat replies for order tickets**: `Ticket.sessionId`; team replies go to the chat (widget/WhatsApp/Slack) and by email; the customer's answers in chat go to the ticket; the reference lookup returns the team's latest reply (`ticket-chat.ts`).
 
 ---
 

@@ -28,10 +28,31 @@ type WidgetMessage = {
   content: string;
   attachments: WidgetAttachment[];
   authorName: string | null;
+  /** The team member's profile picture, on their messages. */
+  authorAvatarUrl?: string | null;
   createdAt: string;
   /** Module 6 FE-3: the visitor's own rating of an AI reply (1 / -1), when known. */
   rating?: number | null;
 };
+
+/** The team member's profile picture, or their initial when they have none. */
+function TeamAvatar({ name, url }: { name: string | null; url: string | null }) {
+  const [broken, setBroken] = useState(false);
+  const initial = (name?.trim()[0] ?? "T").toUpperCase();
+
+  if (url && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- avatars come from the workspace's own uploads or Cloudinary
+      <img src={url} alt="" aria-hidden="true" onError={() => setBroken(true)} className="h-6 w-6 shrink-0 rounded-full border border-amber-200 object-cover" />
+    );
+  }
+
+  return (
+    <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-200 text-[11px] font-semibold text-amber-900">
+      {initial}
+    </span>
+  );
+}
 
 type WidgetConfig = {
   id: string;
@@ -1473,6 +1494,7 @@ export function ChatbotWidgetClient({
               <div className="max-w-[82%]">
                 {isAgent ? (
                   <p className="mb-1 flex items-center gap-1.5 pl-2 text-xs font-medium text-amber-800">
+                    <TeamAvatar name={message.authorName} url={message.authorAvatarUrl ?? null} />
                     <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
                       Team
                     </span>

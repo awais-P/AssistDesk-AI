@@ -95,6 +95,7 @@ export async function POST(request: Request, context: ChatSessionMessagesRouteCo
     content,
     attachments: attachments.length > 0 ? attachments : undefined,
     authorName: session.user.fullName,
+    authorAvatarUrl: session.user.avatarUrl ?? null,
   });
 
   await prisma.chatSession.update({
@@ -116,6 +117,7 @@ export async function POST(request: Request, context: ChatSessionMessagesRouteCo
       sender: message.sender,
       content: message.content,
       authorName: message.authorName,
+      authorAvatarUrl: message.authorAvatarUrl,
       attachments,
       createdAt: message.createdAt.toISOString(),
     },

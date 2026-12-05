@@ -1,5 +1,8 @@
 "use client";
 
+import { useLiveRefresh } from "@/src/lib/use-live-refresh";
+import { useRouter } from "next/navigation";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
@@ -171,6 +174,9 @@ export function OverviewWorkspace({
   alerts,
   unreadAlerts,
 }: OverviewWorkspaceProps) {
+  const router = useRouter();
+  // Live: the figures and alerts follow new conversations, tickets, leads and escalations.
+  useLiveRefresh("overview", () => router.refresh(), 15_000);
   const rangeLabel = `last ${rangeDays} days`;
   const highFallback = kpis.fallbackRate !== null && kpis.fallbackRate >= HIGH_FALLBACK_RATE;
 

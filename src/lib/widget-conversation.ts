@@ -57,6 +57,7 @@ export function serializeWidgetMessage(message: {
   content: string;
   attachments: Prisma.JsonValue | null;
   authorName: string | null;
+  authorAvatarUrl?: string | null;
   createdAt: Date;
   feedback?: { rating: number } | null;
 }) {
@@ -75,6 +76,7 @@ export function serializeWidgetMessage(message: {
     content: message.content,
     attachments,
     authorName: message.authorName,
+    authorAvatarUrl: message.authorAvatarUrl ?? null,
     createdAt: message.createdAt.toISOString(),
     // Module 6 FE-3: the visitor's own 👍/👎 on this AI reply.
     ...(message.feedback !== undefined ? { rating: message.feedback?.rating ?? null } : {}),

@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/src/lib/use-live-refresh";
+
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { formatTicketLabel } from "@/src/lib/canned-variables";
@@ -460,6 +462,8 @@ export function TicketsClient({
   currentUser,
 }: TicketsClientProps) {
   const router = useRouter();
+  // Live: new tickets and replies appear without reloading the page.
+  useLiveRefresh("tickets", () => router.refresh());
   const pathname = usePathname();
   const [searchInput, setSearchInput] = useState(filters.q);
   const [view, setView] = useState<ViewMode>("list");

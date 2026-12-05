@@ -59,6 +59,8 @@ const ticketDetailSelect = {
     },
   },
   source: true,
+  // The chat the ticket was opened from (team replies go back there).
+  session: { select: { id: true, channel: true, status: true } },
   type: true,
   status: true,
   customStatus: true,

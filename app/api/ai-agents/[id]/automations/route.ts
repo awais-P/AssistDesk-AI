@@ -1,6 +1,11 @@
 import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { ensureAgentAutomationDefaults } from "@/src/lib/agent-automations";
+import {
+  LEAD_DETECTION_KEY,
+  formatLeadDetectionSummary,
+  parseLeadDetectionSummary,
+} from "@/src/lib/lead-detection";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
 
@@ -169,6 +174,15 @@ export async function POST(
     }
 
     resolvedSummary = assignee.email;
+  }
+
+  // Lead detection: stored in one normal form ("AI: on|off", "Keywords: a, b"), at most 50 keywords.
+  if (automation.key === LEAD_DETECTION_KEY && typeof body.summary === "string") {
+    if (body.summary.length > 5_000) {
+      return NextResponse.json({ error: "The keyword list is too long." }, { status: 400 });
+    }
+
+    resolvedSummary = formatLeadDetectionSummary(parseLeadDetectionSummary(body.summary));
   }
 
   const updatedAutomation = await prisma.agentAutomation.update({

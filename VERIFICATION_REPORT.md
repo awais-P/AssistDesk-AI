@@ -17,8 +17,8 @@
 |---|---|
 | TypeScript (`tsc --noEmit`) | ✅ 0 errors |
 | ESLint | ✅ 0 errors, 5 warnings (`<img>` hints and one ARIA hint) |
-| Unit tests (Vitest) | ✅ **455/455** in 45 files (UT-01 … UT-86), re-run 6 Dec after the 5 Dec partner commits |
-| Integration tests on a real database (Vitest) | ✅ **223/223** in 30 files, + 1 opt-in real-model test skipped (IT-01 … IT-41), 6 Dec |
+| Unit tests (Vitest) | ✅ **464/464** in 46 files (UT-01 … UT-87), 6 Dec, after the six required features |
+| Integration tests on a real database (Vitest) | ✅ **232/232** in 31 files, + 1 opt-in real-model test skipped (IT-01 … IT-42), 6 Dec |
 | End-to-end over HTTP (`scripts/e2e/e2e-all.mjs`, real AI) | ✅ **133/133** |
 | Browser tests (Playwright, Chrome, 93 tests in 21 specs) | ✅ every spec passes on a fresh database; the two real-time takeover tests sometimes need their automatic retry. A single 25-minute run of all specs on PGlite ends with "Server has closed the connection" errors partway through (OPS-10, the test database, not the app) |
 | Production | ✅ `/api/health` OK; WhatsApp, Brevo email, Groq and Deepgram configured |
@@ -33,7 +33,7 @@
 | M4 Monitoring & analytics | ≈ 89% | Speed on large data never measured; three SRS definitions implemented differently (documented) |
 | M5 Real-time context & sessions | ≈ 91% | One server only (in-memory live updates); email OTP before linking a visitor |
 | M6 LLM management & fast inference | ≈ 82% | Since 5 Dec the caller hears an acknowledgement ~0.43 s after speaking; the answer itself starts 1.3–1.5 s after (free tiers) against the 0.5 s target |
-| M7 User dashboard | ≈ 96% | Advanced ticket filter panel; profile avatar |
+| M7 User dashboard | ≈ 97% | Advanced ticket filter panel (profile pictures in chat and live-refreshing pages added 6 Dec) |
 | M8 Lead generation | ≈ 96% | — (optional two-way CRM sync) |
 | M9 Support escalation | ≈ 93% | Skill-based routing (optional) |
 | M10 Knowledge base | ≈ 86% | Pinecone/Firecrawl not configured; files on the server disk; OCR |

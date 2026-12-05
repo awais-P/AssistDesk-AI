@@ -7,6 +7,9 @@ export type PlanKey = "FREE" | "STARTER" | "GROWTH" | "BUSINESS";
 export type BillingInterval = "MONTH" | "YEAR";
 export type LimitKey = "aiReplies" | "agents" | "chatbots" | "seats" | "knowledgeSources";
 
+/** Features a plan may leave out (the Free plan does). */
+export type PlanCapability = "actions" | "escalations";
+
 export type PlanDefinition = {
   key: PlanKey;
   name: string;
@@ -14,6 +17,10 @@ export type PlanDefinition = {
   /** Price per month when billed monthly, and per year when billed yearly (US cents). */
   price: { MONTH: number; YEAR: number };
   limits: Record<LimitKey, number | null>;
+  /** Most words all knowledge sources may hold together (null: no limit). */
+  knowledgeWords: number | null;
+  /** AI actions (tools) and escalations to the team. */
+  includes: Record<PlanCapability, boolean>;
   features: string[];
 };
 
@@ -23,8 +30,10 @@ export const PLANS: PlanDefinition[] = [
     name: "Free",
     tagline: "Try AssistDesk on your website",
     price: { MONTH: 0, YEAR: 0 },
-    limits: { aiReplies: 100, agents: 1, chatbots: 1, seats: 2, knowledgeSources: 5 },
-    features: ["Website chat widget", "Knowledge base (5 sources)", "Tickets and email"],
+    limits: { aiReplies: 100, agents: 1, chatbots: 1, seats: 2, knowledgeSources: 1 },
+    knowledgeWords: 2000,
+    includes: { actions: false, escalations: false },
+    features: ["1 AI assistant on your website", "1 knowledge source (up to 2,000 words)", "Tickets and email", "No AI actions or escalations"],
   },
   {
     key: "STARTER",
@@ -32,7 +41,9 @@ export const PLANS: PlanDefinition[] = [
     tagline: "For a small team answering every day",
     price: { MONTH: 1900, YEAR: 19000 },
     limits: { aiReplies: 1000, agents: 2, chatbots: 2, seats: 3, knowledgeSources: 25 },
-    features: ["Everything in Free", "WhatsApp, Slack and email channels", "AI actions and appointments", "Lead capture and webhooks"],
+    knowledgeWords: null,
+    includes: { actions: true, escalations: true },
+    features: ["Everything in Free", "WhatsApp, Slack and email channels", "AI actions and appointments", "Escalations to your team", "Lead capture and webhooks"],
   },
   {
     key: "GROWTH",
@@ -40,6 +51,8 @@ export const PLANS: PlanDefinition[] = [
     tagline: "For growing support and sales teams",
     price: { MONTH: 4900, YEAR: 49000 },
     limits: { aiReplies: 5000, agents: 5, chatbots: 5, seats: 10, knowledgeSources: 100 },
+    knowledgeWords: null,
+    includes: { actions: true, escalations: true },
     features: ["Everything in Starter", "Escalation queue with SLA", "Analytics and reports", "Public API and connectors"],
   },
   {
@@ -48,6 +61,8 @@ export const PLANS: PlanDefinition[] = [
     tagline: "For high volume and many brands",
     price: { MONTH: 14900, YEAR: 149000 },
     limits: { aiReplies: 25000, agents: null, chatbots: null, seats: 50, knowledgeSources: null },
+    knowledgeWords: null,
+    includes: { actions: true, escalations: true },
     features: ["Everything in Growth", "Unlimited agents, chatbots and sources", "Custom roles and audit log", "Priority support"],
   },
 ];
@@ -67,6 +82,12 @@ export const LIMIT_LABELS: Record<LimitKey, string> = {
 };
 
 const rank: Record<PlanKey, number> = { FREE: 0, STARTER: 1, GROWTH: 2, BUSINESS: 3 };
+
+/** Words in a text, as the knowledge-base word limit counts them. */
+export function countWords(text: string | null | undefined) {
+  const trimmed = text?.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
 
 export function isPlanKey(value: unknown): value is PlanKey {
   return typeof value === "string" && PLAN_KEYS.includes(value as PlanKey);

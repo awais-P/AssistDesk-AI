@@ -1,3 +1,5 @@
+import { knowledgeWordAllowance } from "./billing";
+import { countWords } from "./billing-plans";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { after } from "next/server";
@@ -309,6 +311,17 @@ export async function processKnowledgeSourceById(sourceId: string) {
 
   try {
     const { text: rawText, pageCount } = await buildSourceText(source);
+
+    // Module 3: a plan may cap how many words the knowledge base holds (Free: 2,000).
+    const words = countWords(rawText);
+    const allowance = await knowledgeWordAllowance(source.workspaceId, sourceId);
+
+    if (allowance.remaining !== null && words > allowance.remaining) {
+      throw new Error(
+        `This source has ${words.toLocaleString("en-US")} words, but the ${allowance.plan === "FREE" ? "Free" : "current"} plan allows ${allowance.limit?.toLocaleString("en-US")} words of knowledge in total${allowance.remaining < (allowance.limit ?? 0) ? ` (${allowance.remaining.toLocaleString("en-US")} left)` : ""}. Shorten it, or upgrade in Settings → Billing.`,
+      );
+    }
+
     const drafts = chunkDocument(rawText);
 
     if (drafts.length === 0) {

@@ -1,5 +1,7 @@
 "use client";
 
+import { PlanFeatureNotice } from "../plan-feature-notice";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SalesTicketSettingsModal } from "../sales-ticket-settings-modal";
@@ -982,6 +984,7 @@ export function ToolsWorkspace() {
   return (
     <div className="px-5 py-4 md:px-6">
       <div className="max-w-[1180px]">
+        <PlanFeatureNotice capability="actions" />
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
             <h1 className="heading-font text-[2.05rem] font-bold leading-none text-white">Tools</h1>

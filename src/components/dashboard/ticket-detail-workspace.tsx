@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/src/lib/use-live-refresh";
+
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -57,6 +59,11 @@ type TicketDetail = {
     name: string | null;
     email: string | null;
     phone: string | null;
+  } | null;
+  session?: {
+    id: string;
+    channel: string;
+    status: string;
   } | null;
   source: string;
   type?: string;
@@ -126,6 +133,11 @@ type TicketApiShape = {
     email: string | null;
     phone: string | null;
   } | null;
+  session?: {
+    id: string;
+    channel: string;
+    status: string;
+  } | null;
   source: string;
   type?: string;
   status: string;
@@ -185,6 +197,7 @@ function mapTicketFromApi(ticket: TicketApiShape): TicketDetail {
     requesterEmail: ticket.requesterEmail,
     requesterPhone: ticket.requesterPhone ?? null,
     contact: ticket.contact ?? null,
+    session: ticket.session ?? null,
     source: ticket.source,
     type: ticket.type ?? "SUPPORT",
     status: ticket.status,
@@ -331,13 +344,33 @@ function variableValues(
   };
 }
 
+function chatChannelLabel(channel: string) {
+  return channel === "WHATSAPP" ? "WhatsApp" : channel === "SLACK" ? "Slack" : channel === "VOICE" ? "voice" : "website";
+}
+
 function replyDeliveryNotice(
   deliveryStatus: string | null | undefined,
   deliveryError: string | null | undefined,
   requesterEmail: string | null,
   closeAfterReply: boolean,
+  chatDelivery?: string | null,
 ): DeliveryNotice {
   const closedSuffix = closeAfterReply ? " The ticket was closed." : "";
+
+  // A ticket from a chat: the reply was also sent to the customer there.
+  if (chatDelivery === "SENT") {
+    return {
+      tone: "success",
+      text: `Reply sent to the customer's chat${deliveryStatus === "SENT" ? ` and emailed to ${requesterEmail || "the requester"}` : ""}.${closedSuffix}`,
+    };
+  }
+
+  if (chatDelivery === "FAILED" && deliveryStatus !== "SENT") {
+    return {
+      tone: "error",
+      text: `Reply saved, but it could not be sent to the customer's chat${deliveryStatus === "NO_RECIPIENT" ? " and the ticket has no email" : ""}.${closedSuffix}`,
+    };
+  }
 
   if (deliveryStatus === "SENT") {
     return {
@@ -447,6 +480,11 @@ export function TicketDetailWorkspace({
 }: TicketDetailWorkspaceProps) {
   const router = useRouter();
   const [ticket, setTicket] = useState(initialTicket);
+  // Live: a customer's new message or a colleague's change shows up without a reload.
+  useLiveRefresh(`ticket:${initialTicket.id}`, () => router.refresh());
+  useEffect(() => {
+    setTicket(initialTicket);
+  }, [initialTicket]);
   const [salesStatuses, setSalesStatuses] = useState<SalesTicketStatusItem[]>(initialSalesStatuses);
   const [showSalesConfig, setShowSalesConfig] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("activity");
@@ -688,6 +726,7 @@ export function TicketDetailWorkspace({
         message?: {
           deliveryStatus?: string | null;
           deliveryError?: string | null;
+          chatDelivery?: string | null;
         };
       }>(response);
 
@@ -706,6 +745,7 @@ export function TicketDetailWorkspace({
             data.message?.deliveryError,
             ticket.requesterEmail,
             closeAfterReply,
+            data.message?.chatDelivery,
           ),
         );
       } else {
@@ -1256,6 +1296,22 @@ export function TicketDetailWorkspace({
                     className="inline-flex items-center rounded-lg border border-white/10 bg-[#111111] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#1a1a1a]"
                   >
                     Open Contact Profile →
+                  </Link>
+                </div>
+              ) : null}
+              {ticket.session ? (
+                <div className="space-y-1.5 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3">
+                  <p className="text-xs leading-5 text-sky-100">
+                    Opened from a {chatChannelLabel(ticket.session.channel)} chat.{" "}
+                    {ticket.session.status === "CLOSED" && ticket.session.channel === "WEB_WIDGET"
+                      ? "That chat has ended, so replies go by email only."
+                      : "Your replies are also sent to the customer there, with the ticket reference."}
+                  </p>
+                  <Link
+                    href={`/dashboard/chats?session=${encodeURIComponent(ticket.session.id)}`}
+                    className="inline-flex items-center rounded-lg border border-white/10 bg-[#111111] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#1a1a1a]"
+                  >
+                    Open the chat →
                   </Link>
                 </div>
               ) : null}

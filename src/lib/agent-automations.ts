@@ -65,6 +65,17 @@ export const defaultAgentAutomations = [
     isEnabled: false,
     sortOrder: 7,
   },
+  {
+    // Required feature (6 Dec): AI lead detection with the business's own keywords (lead-detection.ts).
+    key: "lead-detection",
+    title: "Lead Detection",
+    description:
+      "AI spots customers who want to buy in chat and WhatsApp/Slack, plus your own keywords, and shows the lead form or saves the lead",
+    triggerType: "INCOMING",
+    summary: "AI: on\nKeywords: ",
+    isEnabled: true,
+    sortOrder: 8,
+  },
 ] as const;
 
 export async function ensureAgentAutomationDefaults(

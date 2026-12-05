@@ -1,3 +1,4 @@
+import { planIncludes } from "../billing";
 import type { AgentTool, Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "../prisma";
 import { loadSalesTicketToolParameters } from "../sales-ticket-settings";
@@ -134,7 +135,8 @@ export async function loadAgentToolset(workspaceId: string, agentId: string) {
     },
   });
 
-  if (!agent?.toolsEnabled) {
+  // Module 3: the Free plan has no AI actions.
+  if (!agent?.toolsEnabled || !(await planIncludes(workspaceId, "actions"))) {
     return { tools: [] as RuntimeTool[], settings: null };
   }
 

@@ -8,6 +8,7 @@ import {
   slaDueAt,
 } from "./escalation-triggers";
 import { syncAssignmentFromEscalation } from "./assignment-sync";
+import { planIncludes } from "./billing";
 import { sendEscalationAlerts } from "./escalation-alerts";
 import { routeNewEscalation } from "./escalation-routing";
 import { createNotification } from "./notifications";
@@ -619,6 +620,16 @@ export function findOpenEscalation(workspaceId: string, where: { sessionId?: str
 }
 
 /**
+ * The escalation rules as they apply on the workspace's plan: on a plan without
+ * escalations (Free) nothing escalates automatically. Sentiment is still recorded, and
+ * the team can still take a conversation over themselves.
+ */
+async function escalationSettingsForPlan(workspaceId: string) {
+  const [settings, allowed] = await Promise.all([loadEscalationSettings(workspaceId), planIncludes(workspaceId, "escalations")]);
+  return allowed ? settings : { ...settings, enabled: false };
+}
+
+/**
  * Runs the escalation triggers on the customer's newest message before the AI answers
  * (Module 9 FE-1, FE-3). Stores the message's sentiment; when a trigger fires, the
  * conversation goes to the team and the customer is told so instead of getting an AI
@@ -631,7 +642,7 @@ export async function checkInboundEscalation({ workspaceId, sessionId, text }: {
         where: { id: sessionId, workspaceId },
         select: { status: true, contactId: true, contact: { select: { aiPaused: true } } },
       }),
-      loadEscalationSettings(workspaceId),
+      escalationSettingsForPlan(workspaceId),
       prisma.chatMessage.findMany({
         where: { sessionId, sender: "USER" },
         orderBy: { createdAt: "desc" },
@@ -697,7 +708,7 @@ export async function checkTicketEscalation({ workspaceId, ticketId, text }: { w
       return { escalated: false as const, sentiment: null };
     }
 
-    const settings = await loadEscalationSettings(workspaceId);
+    const settings = await escalationSettingsForPlan(workspaceId);
     // On email, asking for a person is normal ("please have someone call me"); only the
     // serious triggers apply, so the AI still answers ordinary questions.
     const { sentiment, decision } = evaluateEscalation({

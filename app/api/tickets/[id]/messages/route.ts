@@ -4,6 +4,7 @@ import { getCurrentSession } from "@/src/lib/auth";
 import { sendTicketReplyEmail } from "@/src/lib/mailer";
 import { prisma } from "@/src/lib/prisma";
 import { readJsonObject } from "@/src/lib/request-body";
+import { relayTicketReplyToChat } from "@/src/lib/ticket-chat";
 
 type TicketMessagesRouteContext = {
   params: Promise<{
@@ -117,18 +118,33 @@ export async function POST(
     mode === "reply"
       ? await sendTicketReplyEmail({ ticketId: id, ticketMessageId: message.id, content })
       : null;
+  // A ticket opened from a chat: the reply also goes back to the customer there.
+  const chatDelivery =
+    mode === "reply"
+      ? await relayTicketReplyToChat({
+          ticketId: id,
+          content,
+          author: { id: session.user.id, fullName: session.user.fullName, avatarUrl: session.user.avatarUrl ?? null },
+        })
+      : null;
+  const sentToChat = chatDelivery?.status === "SENT";
+  const emailed = delivery?.status === "SENT";
 
   await prisma.automationLog.create({
     data: {
       workspaceId: session.user.workspaceId,
       ticketId: id,
       action: mode === "reply" ? "AGENT_REPLY" : "INTERNAL_NOTE",
-      status: delivery && delivery.status !== "SENT" ? delivery.status : "SUCCESS",
+      status: delivery && !emailed && !sentToChat ? delivery.status : "SUCCESS",
       summary:
         mode === "reply"
-          ? delivery?.status === "SENT"
-            ? `${session.user.fullName} emailed a reply to the requester.`
-            : `${session.user.fullName} saved a reply that was not emailed: ${delivery?.error ?? "unknown reason"}`
+          ? emailed && sentToChat
+            ? `${session.user.fullName} replied; the reply was emailed and sent to the customer's chat.`
+            : sentToChat
+              ? `${session.user.fullName} replied; the reply was sent to the customer's chat (not emailed: ${delivery?.error ?? "no email"}).`
+              : emailed
+                ? `${session.user.fullName} emailed a reply to the requester.`
+                : `${session.user.fullName} saved a reply that was not emailed: ${delivery?.error ?? "unknown reason"}`
           : `${session.user.fullName} added an internal note.`,
     },
   });
@@ -140,6 +156,7 @@ export async function POST(
       mode,
       deliveryStatus: delivery?.status ?? null,
       deliveryError: delivery?.error ?? null,
+      chatDelivery: chatDelivery?.status ?? null,
     },
   });
 }

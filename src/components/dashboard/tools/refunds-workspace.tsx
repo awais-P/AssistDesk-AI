@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/src/lib/use-live-refresh";
+
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -308,6 +310,8 @@ export function RefundsWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  // Live: new refunds and changes appear without reloading the page.
+  useLiveRefresh("refunds", () => setReloadToken((token) => token + 1));
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

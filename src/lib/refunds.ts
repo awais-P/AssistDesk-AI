@@ -152,12 +152,14 @@ async function tellCustomer(
   request: { workspaceId: string; sessionId: string | null; orderNumber: string; customerEmail: string | null },
   authorName: string,
   text: string,
+  authorId: string | null = null,
 ) {
   if (request.sessionId) {
     const session = await prisma.chatSession.findUnique({ where: { id: request.sessionId }, select: { status: true } });
 
     if (session && session.status !== "CLOSED") {
-      await appendSessionMessage({ sessionId: request.sessionId, workspaceId: request.workspaceId, sender: "AGENT", content: text, authorName });
+      const author = authorId ? await prisma.user.findUnique({ where: { id: authorId }, select: { avatarUrl: true } }) : null;
+      await appendSessionMessage({ sessionId: request.sessionId, workspaceId: request.workspaceId, sender: "AGENT", content: text, authorName, authorAvatarUrl: author?.avatarUrl ?? null });
       await deliverAgentMessageToChannel(request.sessionId, text).catch(() => undefined);
       return "conversation";
     }
@@ -213,6 +215,7 @@ export async function decideRefund(input: {
         request,
         input.actor.fullName,
         `Good news: your refund of ${amount} for order #${request.orderNumber} has been approved and sent back to your original payment method. It can take 5–10 business days to appear.`,
+      input.actor.id,
       );
       return { request: updated, delivered };
     } catch (error) {
@@ -228,6 +231,7 @@ export async function decideRefund(input: {
     request,
     input.actor.fullName,
     `Good news: your refund of ${amount} for order #${request.orderNumber} has been approved. Our team will process the payment and let you know once it has been sent.`,
+      input.actor.id,
   );
   return { request: updated, delivered };
 }

@@ -165,6 +165,8 @@ export async function GET(_request: Request, context: ChatSessionContextRouteCon
       closedReason: chatSession.closedReason,
       resolution: chatSession.resolution,
       summary: chatSession.summary,
+      topic: chatSession.topic,
+      topicUpdatedAt: chatSession.topicUpdatedAt?.toISOString() ?? null,
       messageCount: chatSession.messageCount,
       aiMessageCount: chatSession.aiMessageCount,
       previousSessionId: chatSession.previousSessionId,

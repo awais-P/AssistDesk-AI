@@ -238,32 +238,32 @@ model Inbox {
 }
 
 model AIAgent {
-  id                    String             @id @default(cuid())
+  id                    String                 @id @default(cuid())
   workspaceId           String
   inboxId               String?
   name                  String
-  provider              String             @default("Groq")
-  model                 String             @default("qwen/qwen3.8-27b")
+  provider              String                 @default("Groq")
+  model                 String                 @default("qwen/qwen3.8-27b")
   apiKey                String?
   systemPrompt          String?
-  temperature           Float              @default(0.7)
-  confidenceThreshold   Float              @default(0.5)
-  tone                  String             @default("FRIENDLY")
-  responseLength        String             @default("BALANCED")
-  maxTokens             Int                @default(512)
+  temperature           Float                  @default(0.7)
+  confidenceThreshold   Float                  @default(0.5)
+  tone                  String                 @default("FRIENDLY")
+  responseLength        String                 @default("BALANCED")
+  maxTokens             Int                    @default(512)
   /// Module 2: let this agent call tools (actions) while answering.
-  toolsEnabled          Boolean            @default(false)
+  toolsEnabled          Boolean                @default(false)
   /// Module 2: maximum reasoning steps (tool rounds) per customer message.
-  maxToolSteps          Int                @default(4)
+  maxToolSteps          Int                    @default(4)
   /// Module 2: hand the conversation to a human when a tool fails.
-  escalateOnToolFailure Boolean            @default(true)
+  escalateOnToolFailure Boolean                @default(true)
   /// Module 2 FE-4: intent → action rules [{ id, phrases[], toolKey, mode: PREFER | ALWAYS }].
   intentRules           Json?
-  status                AgentStatus        @default(DRAFT)
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @updatedAt
-  workspace             Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  inbox                 Inbox?             @relation(fields: [inboxId], references: [id], onDelete: SetNull)
+  status                AgentStatus            @default(DRAFT)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  workspace             Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  inbox                 Inbox?                 @relation(fields: [inboxId], references: [id], onDelete: SetNull)
   chatbots              Chatbot[]
   knowledgeSources      KnowledgeSource[]
   knowledgeSourceLinks  KnowledgeSourceAgent[]
@@ -342,12 +342,12 @@ model Chatbot {
 }
 
 model KnowledgeSource {
-  id              String              @id @default(cuid())
+  id              String                 @id @default(cuid())
   workspaceId     String
   agentId         String?
   title           String
   type            KnowledgeSourceType
-  status          SyncStatus          @default(PENDING)
+  status          SyncStatus             @default(PENDING)
   sourceUrl       String?
   fileName        String?
   mimeType        String?
@@ -355,16 +355,16 @@ model KnowledgeSource {
   storageUrl      String?
   fileSize        Int?
   rawText         String?
-  crawlMode       String              @default("SINGLE")
-  maxPages        Int                 @default(1)
-  pageCount       Int                 @default(0)
-  chunkCount      Int                 @default(0)
+  crawlMode       String                 @default("SINGLE")
+  maxPages        Int                    @default(1)
+  pageCount       Int                    @default(0)
+  chunkCount      Int                    @default(0)
   embeddingModel  String?
   vectorStore     String?
   vectorIndexedAt DateTime?
   processingError String?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
   lastSyncedAt    DateTime?
   workspace       Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   agent           AIAgent?               @relation(fields: [agentId], references: [id], onDelete: SetNull)
@@ -422,6 +422,8 @@ model Ticket {
   requesterEmail String?
   requesterPhone String?
   contactId      String?
+  /// The chat the ticket was opened from (team replies go back there).
+  sessionId      String?
   source         TicketSource    @default(WEB)
   type           TicketType      @default(SUPPORT)
   status         TicketStatus    @default(OPEN)
@@ -435,6 +437,7 @@ model Ticket {
   assignee       User?           @relation("AssignedTickets", fields: [assigneeId], references: [id], onDelete: SetNull)
   createdBy      User?           @relation("CreatedTickets", fields: [createdById], references: [id], onDelete: SetNull)
   contact        Contact?        @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  session        ChatSession?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   ticketTags     TicketTag[]
   messages       TicketMessage[]
   aiInteractions AiInteraction[]
@@ -448,6 +451,7 @@ model Ticket {
   @@index([inboxId])
   @@index([assigneeId])
   @@index([contactId])
+  @@index([sessionId])
   @@index([workspaceId, requesterEmail])
   @@index([workspaceId, createdAt])
   @@index([workspaceId, status, createdAt])
@@ -587,6 +591,9 @@ model ChatSession {
   closedReason           String?
   resolution             String?
   summary                String?
+  /// What the conversation is about right now (a few words), kept up to date by the AI.
+  topic                  String?
+  topicUpdatedAt         DateTime?
   summarizedMessageCount Int               @default(0)
   messageCount           Int               @default(0)
   aiMessageCount         Int               @default(0)
@@ -619,6 +626,7 @@ model ChatSession {
   toolExecutions         ToolExecution[]
   appointments           Appointment[]
   escalations            Escalation[]
+  tickets                Ticket[]
 
   @@index([workspaceId])
   @@index([chatbotId])
@@ -631,18 +639,20 @@ model ChatSession {
 }
 
 model ChatMessage {
-  id          String           @id @default(cuid())
-  sessionId   String
-  sender      MessageSender
-  content     String
-  attachments Json?
-  authorName  String?
-  externalId  String?          @unique
+  id              String           @id @default(cuid())
+  sessionId       String
+  sender          MessageSender
+  content         String
+  attachments     Json?
+  authorName      String?
+  /// The team member's profile picture when they sent it (shown next to their message).
+  authorAvatarUrl String?
+  externalId      String?          @unique
   /// Module 9 FE-3: sentiment of a customer message, -1 (very negative) to 1 (positive).
-  sentiment   Float?
-  createdAt   DateTime         @default(now())
-  session     ChatSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  feedback    MessageFeedback?
+  sentiment       Float?
+  createdAt       DateTime         @default(now())
+  session         ChatSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  feedback        MessageFeedback?
 
   @@index([sessionId])
 }

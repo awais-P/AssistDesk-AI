@@ -1,5 +1,7 @@
 "use client";
 
+import { PlanFeatureNotice } from "./plan-feature-notice";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { EscalationSettings } from "@/src/lib/escalation-triggers";
@@ -102,6 +104,9 @@ export function EscalationSettingsWorkspace({ canManage }: { canManage: boolean 
         &larr; Escalations
       </Link>
       <h1 className="heading-font mt-3 text-[2rem] font-bold leading-none text-white">Escalation settings</h1>
+      <div className="mt-4">
+        <PlanFeatureNotice capability="escalations" />
+      </div>
       <p className="mt-3 max-w-3xl text-sm text-slate-400">
         When should the AI step aside for a person? These rules are checked on every customer message on the website, WhatsApp,
         Slack and email, before the AI replies. The AI can also hand over by itself when it cannot help.

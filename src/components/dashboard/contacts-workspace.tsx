@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/src/lib/use-live-refresh";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -64,6 +66,7 @@ export function ContactsWorkspace({
   const [search, setSearch] = useState(initialQuery);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [liveToken, setLiveToken] = useState(0);
   const lastParams = useRef(
     JSON.stringify({
       q: initialQuery,
@@ -72,6 +75,12 @@ export function ContactsWorkspace({
       hideAnonymous: initialHideAnonymous,
     }),
   );
+
+  // Live: new customers and changes appear; the current search and page are kept.
+  useLiveRefresh("contacts", () => {
+    lastParams.current = JSON.stringify({ q: search.trim(), stale: true });
+    setLiveToken((token) => token + 1);
+  });
 
   // Debounced live search, anonymous filter & pagination (`UI-39`).
   useEffect(() => {
@@ -142,7 +151,7 @@ export function ContactsWorkspace({
       window.clearTimeout(timer);
       setIsLoading(false);
     };
-  }, [search, page, pageSize, hideAnonymous, pathname]);
+  }, [search, page, pageSize, hideAnonymous, pathname, liveToken]);
 
   const hasQuery = Boolean(search.trim());
 

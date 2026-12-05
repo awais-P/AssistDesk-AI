@@ -166,7 +166,7 @@ export async function handleChannelInbound({
     });
 
     if (leadSession) {
-      await evaluateLeadCapture({ session: leadSession, message: text });
+      await evaluateLeadCapture({ session: leadSession, message: text, agentId: integration.agentId });
     }
   } catch (error) {
     console.error(`[${channel.toLowerCase()}] Lead capture failed:`, error);

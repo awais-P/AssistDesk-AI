@@ -93,6 +93,19 @@ function ticketReference(prefix: string | null | undefined, number: number) {
   return `${prefix ?? "AD"}-${number}`;
 }
 
+/** Where the team's reply on a ticket from chat reaches the customer (ticket-chat.ts). */
+function chatFollowUp(ctx: ToolContext, email: string | null) {
+  const inChat = ctx.sessionId && ctx.channel !== "PLAYGROUND" && ctx.channel !== "EMAIL";
+
+  if (inChat) {
+    return email
+      ? "The team will reply in this chat, and by email, quoting the ticket reference."
+      : "The team will reply in this chat, quoting the ticket reference. The customer can ask about it any time with the reference.";
+  }
+
+  return email ? "The team will reply by email." : "The team will follow up shortly.";
+}
+
 /** "AD-458103", "#458103", "ticket 458103" → 458103. */
 export function parseTicketNumber(value: string) {
   const match = value.match(/(\d{3,10})/);
@@ -171,7 +184,7 @@ const lookupTicketStatus: BuiltInDefinition = {
   key: "lookup_ticket_status",
   name: "Look up ticket status",
   description:
-    "Get the status of one of the customer's support tickets from its reference (for example AD-458103 or #458103). Only the customer's own tickets can be read.",
+    "Get the status of one of the customer's tickets (support or order) from its reference (for example AD-458103 or #458103), including the team's latest reply. Use it when the customer asks about a ticket or order they opened. Only the customer's own tickets can be read.",
   parameters: [{ name: "reference", type: "string", description: "The ticket reference or number the customer gave.", required: true }],
   requiresConfirmation: false,
   effect: "READ",
@@ -195,20 +208,31 @@ const lookupTicketStatus: BuiltInDefinition = {
         updatedAt: true,
         contactId: true,
         requesterEmail: true,
+        sessionId: true,
+        session: { select: { visitorId: true } },
+        customStatus: true,
+        type: true,
         inbox: { select: { ticketPrefix: true } },
         assignee: { select: { fullName: true } },
         messages: {
           where: { sender: { in: ["AGENT", "AI"] } },
           orderBy: { createdAt: "desc" },
           take: 1,
-          select: { sender: true, createdAt: true },
+          select: { sender: true, createdAt: true, content: true },
         },
       },
     });
 
+    // Also theirs: a ticket opened in this chat, or in an earlier chat from the same browser.
+    const sameVisitor =
+      ticket?.session?.visitorId && ctx.sessionId
+        ? (await prisma.chatSession.findUnique({ where: { id: ctx.sessionId }, select: { visitorId: true } }))?.visitorId === ticket.session.visitorId
+        : false;
     const ownsTicket =
       ticket &&
       ((ctx.contactId && ticket.contactId === ctx.contactId) ||
+        (ctx.sessionId && ticket.sessionId === ctx.sessionId) ||
+        sameVisitor ||
         (ctx.verifiedIdentity && ctx.customer.email && ticket.requesterEmail?.toLowerCase() === ctx.customer.email.toLowerCase()));
 
     // The same answer whether the ticket doesn't exist or isn't theirs: no enumeration.
@@ -220,12 +244,21 @@ const lookupTicketStatus: BuiltInDefinition = {
       found: true,
       reference: ticketReference(ticket.inbox?.ticketPrefix, ticket.ticketNumber),
       subject: ticket.subject,
-      status: ticket.status,
+      type: ticket.type === "SALES" ? "order / sales" : "support",
+      status: ticket.customStatus ? `${ticket.status} (${ticket.customStatus})` : ticket.status,
       priority: ticket.priority,
       openedOn: ticket.createdAt.toISOString().slice(0, 10),
       lastUpdated: ticket.updatedAt.toISOString().slice(0, 10),
       handledBy: ticket.assignee?.fullName ? "a member of our team" : "our team (not assigned yet)",
-      lastReply: ticket.messages[0] ? { from: ticket.messages[0].sender === "AGENT" ? "team" : "assistant", on: ticket.messages[0].createdAt.toISOString().slice(0, 10) } : null,
+      // The team's latest reply, so the customer hears the answer on their ticket.
+      lastReply: ticket.messages[0]
+        ? {
+            from: ticket.messages[0].sender === "AGENT" ? "team" : "assistant",
+            on: ticket.messages[0].createdAt.toISOString().slice(0, 10),
+            message: ticket.messages[0].content.replace(/\s+/g, " ").trim().slice(0, 600),
+          }
+        : null,
+      note: ticket.messages[0] ? "Tell the customer what the team said, quoting the ticket reference." : "No reply from the team yet; tell the customer the team is on it.",
     };
   },
 };
@@ -236,7 +269,7 @@ const createTicket: BuiltInDefinition = {
   key: "create_ticket",
   name: "Create support ticket",
   description:
-    "Open a support ticket for a problem that needs the team's follow-up (refunds, damaged items, account problems, anything you cannot solve in chat). Give a short subject and a full description of what the customer needs. Tell the customer the ticket reference afterwards.",
+    "Open a ticket for anything the team must follow up: a problem you cannot solve in chat (refunds, damaged items, account problems) or a request for something from the store (an order, a booking, a special request). Give a short subject and a full description of what the customer needs. Always tell the customer the ticket reference afterwards; the team's reply comes back in this chat.",
   parameters: [
     { name: "subject", type: "string", description: "Short summary, e.g. 'Damaged kettle, wants a replacement'.", required: true },
     { name: "description", type: "string", description: "Everything the team needs: what happened, order numbers, what the customer wants.", required: true },
@@ -276,6 +309,7 @@ const createTicket: BuiltInDefinition = {
             requesterName: ctx.customer.name,
             requesterEmail: ctx.customer.email,
             contactId: ctx.contactId,
+            sessionId: ctx.sessionId,
             source,
             status: "OPEN",
             priority,
@@ -321,7 +355,8 @@ const createTicket: BuiltInDefinition = {
           created: true,
           reference,
           priority,
-          followUp: ctx.customer.email ? "The team will reply by email." : "The team will follow up in this conversation.",
+          followUp: chatFollowUp(ctx, ctx.customer.email),
+          tellCustomer: `Give the customer the reference ${reference} and say the team will reply on it.`,
         };
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") || attempt >= MAX_TICKET_ATTEMPTS) {
@@ -701,7 +736,7 @@ const createSalesTicket: BuiltInDefinition = {
   key: "create_sales_ticket",
   name: "Create sales ticket",
   description:
-    "Create a sales ticket when a customer wants to buy a product, place an order, or request a commercial quote. Collect their name, email and/or phone number, the product/service, quantity/budget, and any configured custom fields first, then confirm before saving.",
+    "Create a sales ticket when a customer wants to buy a product, place an order, or request a commercial quote. Collect their name, email and/or phone number, the product/service, quantity/budget, and any configured custom fields first, then confirm before saving. Afterwards always give the customer the ticket reference; the team's reply comes back in this chat.",
   parameters: buildSalesTicketParameters(DEFAULT_SALES_TICKET_FIELDS),
   requiresConfirmation: true,
   effect: "WRITE",
@@ -811,6 +846,7 @@ const createSalesTicket: BuiltInDefinition = {
             requesterEmail: email,
             requesterPhone: phone,
             contactId,
+            sessionId: ctx.sessionId,
             source,
             type: "SALES",
             status: defaultStatus?.ticketStatus ?? "OPEN",
@@ -893,9 +929,8 @@ const createSalesTicket: BuiltInDefinition = {
           status: defaultStatus?.label ?? "New Inquiry",
           priority,
           contactId,
-          followUp: email
-            ? "The sales team will follow up by email and phone."
-            : "The sales team will follow up shortly.",
+          followUp: chatFollowUp(ctx, email),
+          tellCustomer: `Give the customer the reference ${reference} and say the team will reply on it.`,
         };
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") || attempt >= MAX_TICKET_ATTEMPTS) {

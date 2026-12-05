@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { readReplyStream } from "@/src/lib/reply-stream-client";
 import { closeOpenMarkdown } from "@/src/lib/streaming-markdown";
 import ReactMarkdown, { type Components } from "react-markdown";
+import { PlanFeatureNotice } from "./plan-feature-notice";
+import { parseLeadDetectionSummary } from "@/src/lib/lead-detection-settings";
 import { AgentToolsPanel } from "@/src/components/dashboard/tools/agent-tools-panel";
 import { RunTimeline, type TimelineRun } from "@/src/components/dashboard/tools/run-timeline";
 import {
@@ -217,6 +219,11 @@ const automationConfigHelp: Record<string, { label: string; placeholder: string;
     label: "Delay",
     placeholder: "After 48h of inactivity",
     help: "How long after our last reply, with no answer from the customer, the ticket is closed. Use hours, days or weeks (1 hour to 90 days).",
+  },
+  "lead-detection": {
+    label: "How buying interest is recognised",
+    placeholder: "price list, wholesale, bulk order, franchise",
+    help: "Your keywords are checked first (whole words, any case), then the built-in buying phrases (price, quote, demo…). With AI on, messages that match neither are read by AI, so “I need 40 of these before Friday” also counts. When buying interest is found, the chatbot's lead form is shown (if it waits for buying intent) or the lead is saved for a customer whose email or phone is known. Switched off: only the built-in phrases are used.",
   },
   "assign-to": {
     label: "Team member",
@@ -2677,6 +2684,53 @@ export function AgentConfigurationWorkspace({
                     </p>
                   ) : null}
                 </div>
+              ) : automationDrawerItem?.key === "lead-detection" ? (
+                (() => {
+                  const parsed = parseLeadDetectionSummary(automationDraftDetail);
+                  const keywordText = automationDraftDetail.match(/^\s*Keywords\s*:(.*)$/im)?.[1]?.trim() ?? "";
+                  const update = (ai: boolean, keywords: string) =>
+                    setAutomationDraftDetail(`AI: ${ai ? "on" : "off"}\nKeywords: ${keywords}`);
+                  return (
+                    <div className="space-y-3">
+                      <label className="flex items-start gap-3 rounded-xl border border-white/10 bg-[#111111] p-3 text-sm text-white">
+                        <input
+                          type="checkbox"
+                          checked={parsed.ai}
+                          onChange={(event) => update(event.target.checked, keywordText)}
+                          className="mt-1 h-4 w-4 accent-white"
+                        />
+                        <span>
+                          Use AI to recognise buying interest
+                          <span className="mt-0.5 block text-xs text-slate-400">
+                            One short AI check per customer message that matches no keyword, only when the answer matters.
+                          </span>
+                        </span>
+                      </label>
+                      <div>
+                        <label htmlFor="automation-config-note" className="mb-1 block text-xs font-medium text-slate-300">
+                          Your keywords (comma separated, up to 50)
+                        </label>
+                        <textarea
+                          id="automation-config-note"
+                          value={keywordText}
+                          onChange={(event) => update(parsed.ai, event.target.value.replace(/\n+/g, ", "))}
+                          placeholder={automationConfigHelp["lead-detection"].placeholder}
+                          aria-describedby="automation-config-help"
+                          className="min-h-[110px] w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm leading-6 text-white outline-none transition focus:border-white"
+                        />
+                      </div>
+                      {parsed.keywords.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {parsed.keywords.map((keyword) => (
+                            <span key={keyword} className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-200">
+                              {keyword}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()
               ) : automationDrawerItem?.key === "ai-follow-up" ||
                 automationDrawerItem?.key === "close-ticket" ? (
                 <div className="space-y-3">
@@ -3482,7 +3536,12 @@ export function AgentConfigurationWorkspace({
         {activeTab === "overview" ? renderOverview : null}
         {activeTab === "sources" ? renderSources : null}
         {activeTab === "automations" ? renderAutomations : null}
-        {activeTab === "actions" ? <AgentToolsPanel agentId={agent.id} onOpenPlayground={() => changeTab("playground")} /> : null}
+        {activeTab === "actions" ? (
+          <>
+            <PlanFeatureNotice capability="actions" />
+            <AgentToolsPanel agentId={agent.id} onOpenPlayground={() => changeTab("playground")} />
+          </>
+        ) : null}
         {activeTab === "playground" ? renderPlayground : null}
         {activeTab === "settings" ? renderSettings : null}
       </div>

@@ -117,5 +117,6 @@ export async function POST(request: Request, context: VerifyRouteContext) {
   return NextResponse.json({
     verified: true,
     session: serializeWidgetSession(result.session),
+    ...(result.newToken ? { sessionToken: result.newToken } : {}),
   });
 }

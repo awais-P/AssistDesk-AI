@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { SiteNavbar } from "../../src/components/ui/site-navbar";
 
 function EyeIcon({ className = "w-5 h-5" }: { className?: string }) {
@@ -42,6 +42,21 @@ export default function LoginPage() {
   const [resending, setResending] = useState(false);
   const [resendStatus, setResendStatus] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownSeconds((current) => (current <= 1 ? 0 : current - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownSeconds]);
+
+  function formatCooldown(seconds: number) {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${String(secs).padStart(2, "0")}`;
+  }
 
   async function handleResendVerification() {
     if (resending || !email) return;
@@ -69,7 +84,7 @@ export default function LoginPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (isLoading) {
+    if (isLoading || cooldownSeconds > 0) {
       return;
     }
 
@@ -99,6 +114,7 @@ export default function LoginPage() {
         redirectTo?: string;
         unverified?: boolean;
         email?: string;
+        retryAfterSeconds?: number;
       };
 
       if (!response.ok) {
@@ -112,9 +128,17 @@ export default function LoginPage() {
             "That email/username and password don't match. Check for typos and try again.",
           );
         } else if (response.status === 429) {
+          const headerRetry = Number(response.headers.get("Retry-After"));
+          const waitSeconds =
+            typeof data.retryAfterSeconds === "number" && data.retryAfterSeconds > 0
+              ? Math.ceil(data.retryAfterSeconds)
+              : Number.isFinite(headerRetry) && headerRetry > 0
+                ? Math.ceil(headerRetry)
+                : 600;
+          setCooldownSeconds(waitSeconds);
           setError(
             data.error ??
-              "Too many sign-in attempts. Please wait a few minutes before trying again.",
+              "Too many sign-in attempts. Please wait 10 minutes before trying again.",
           );
         } else {
           setError(data.error ?? "Login failed. Please try again in a moment.");
@@ -284,10 +308,14 @@ export default function LoginPage() {
 
                 <button
                   type="submit"
-                  disabled={isLoading}
+                  disabled={isLoading || cooldownSeconds > 0}
                   className="pressable inline-flex w-full items-center justify-center rounded-xl bg-white px-6 py-3 font-semibold text-[#050505] transition hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-neutral-400"
                 >
-                  {isLoading ? "Logging In..." : "Log In"}
+                  {cooldownSeconds > 0
+                    ? `Wait ${formatCooldown(cooldownSeconds)}`
+                    : isLoading
+                      ? "Logging In..."
+                      : "Log In"}
                 </button>
               </form>
 

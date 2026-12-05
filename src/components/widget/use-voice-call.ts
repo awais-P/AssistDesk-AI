@@ -44,21 +44,48 @@ const MAX_FLUSHES_PER_MINUTE = 18;
  */
 const ACK_AFTER_MS = 300;
 
-function preferredRecordingType() {
-  if (typeof MediaRecorder === "undefined") {
-    return undefined;
+const INPUT_PCM_RATE = 16_000;
+
+function downsampleToPcm16(input: Float32Array, inputSampleRate: number, targetSampleRate = INPUT_PCM_RATE) {
+  if (targetSampleRate >= inputSampleRate) {
+    const out = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i += 1) {
+      const sample = Math.max(-1, Math.min(1, input[i]));
+      out[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+    }
+    return out.buffer;
   }
 
-  return ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"].find((type) =>
-    MediaRecorder.isTypeSupported(type),
-  );
+  const ratio = inputSampleRate / targetSampleRate;
+  const newLength = Math.max(1, Math.round(input.length / ratio));
+  const out = new Int16Array(newLength);
+
+  for (let i = 0; i < newLength; i += 1) {
+    const idx = Math.min(input.length - 1, Math.floor(i * ratio));
+    const sample = Math.max(-1, Math.min(1, input[idx]));
+    out[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+  }
+
+  return out.buffer;
+}
+
+function appendPcmQuery(listenUrl: string, sampleRate: number) {
+  try {
+    const url = new URL(listenUrl);
+    url.searchParams.set("encoding", "linear16");
+    url.searchParams.set("sample_rate", String(sampleRate));
+    url.searchParams.set("channels", "1");
+    return url.toString();
+  } catch {
+    const sep = listenUrl.includes("?") ? "&" : "?";
+    return `${listenUrl}${sep}encoding=linear16&sample_rate=${sampleRate}&channels=1`;
+  }
 }
 
 export function isVoiceSupported() {
   return (
     typeof window !== "undefined" &&
     typeof WebSocket !== "undefined" &&
-    typeof MediaRecorder !== "undefined" &&
     Boolean(navigator.mediaDevices?.getUserMedia) &&
     typeof (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) !== "undefined"
   );
@@ -89,8 +116,12 @@ export function useVoiceCall({
     connection: DeepgramConnection | null;
     stream: MediaStream | null;
     recorder: MediaRecorder | null;
+    micSource: MediaStreamAudioSourceNode | null;
+    micProcessor: ScriptProcessorNode | null;
+    micMuteGain: GainNode | null;
+    usingRawPcm: boolean;
     /** Audio recorded while the speech-to-text connection was still opening. */
-    pendingAudio: Blob[];
+    pendingAudio: Array<Blob | ArrayBuffer>;
     listen: WebSocket | null;
     speak: WebSocket | null;
     speakQueue: string[];
@@ -132,6 +163,10 @@ export function useVoiceCall({
     connection: null,
     stream: null,
     recorder: null,
+    micSource: null,
+    micProcessor: null,
+    micMuteGain: null,
+    usingRawPcm: false,
     pendingAudio: [],
     listen: null,
     speak: null,
@@ -628,6 +663,14 @@ export function useVoiceCall({
     state.acks = [];
 
     try {
+      state.micProcessor?.disconnect();
+      state.micSource?.disconnect();
+      state.micMuteGain?.disconnect();
+    } catch {
+      // Already disconnected.
+    }
+
+    try {
       if (state.recorder && state.recorder.state !== "inactive") state.recorder.stop();
     } catch {
       // Already stopped.
@@ -655,7 +698,7 @@ export function useVoiceCall({
     }
 
     void state.audio?.close().catch(() => undefined);
-    Object.assign(state, { listen: null, speak: null, recorder: null, stream: null, audio: null, speakQueue: [], pendingAudio: [], heard: "" });
+    Object.assign(state, { listen: null, speak: null, recorder: null, micSource: null, micProcessor: null, micMuteGain: null, usingRawPcm: false, stream: null, audio: null, speakQueue: [], pendingAudio: [], heard: "" });
     state.sources.clear();
   }, []);
 
@@ -694,25 +737,52 @@ export function useVoiceCall({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
 
-      // Recording starts now, not once Deepgram is connected: a caller who talks straight
-      // away is not cut off. Audio is held until the connection opens, then sent in order.
-      const mimeType = preferredRecordingType();
-      const recorder = new MediaRecorder(state.stream, mimeType ? { mimeType } : undefined);
+      // Capture cross-browser uncompressed 16-bit PCM via Web Audio so Firefox/Safari never
+      // require container codec downloads or MediaRecorder MIME fallback quirks.
+      await state.audio.resume().catch(() => undefined);
       state.pendingAudio = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data.size === 0) {
-          return;
-        }
+      state.usingRawPcm = false;
 
-        if (state.listen?.readyState === WebSocket.OPEN) {
-          state.listen.send(event.data);
-        } else {
-          state.pendingAudio.push(event.data);
-        }
-      };
-      // Small pieces: the words reach speech-to-text within a tenth of a second.
-      recorder.start(100);
-      state.recorder = recorder;
+      if (typeof state.audio.createMediaStreamSource === "function" && typeof state.audio.createScriptProcessor === "function") {
+        const source = state.audio.createMediaStreamSource(state.stream);
+        const processor = state.audio.createScriptProcessor(2048, 1, 1);
+        const muteGain = state.audio.createGain();
+        muteGain.gain.value = 0;
+
+        processor.onaudioprocess = (event) => {
+          const channel = event.inputBuffer.getChannelData(0);
+          const pcmBuffer = downsampleToPcm16(channel, state.audio?.sampleRate ?? INPUT_PCM_RATE, INPUT_PCM_RATE);
+
+          if (state.listen?.readyState === WebSocket.OPEN) {
+            state.listen.send(pcmBuffer);
+          } else {
+            state.pendingAudio.push(pcmBuffer);
+          }
+        };
+
+        source.connect(processor);
+        processor.connect(muteGain);
+        muteGain.connect(state.audio.destination);
+        state.micSource = source;
+        state.micProcessor = processor;
+        state.micMuteGain = muteGain;
+        state.usingRawPcm = true;
+      } else {
+        const recorder = new MediaRecorder(state.stream);
+        recorder.ondataavailable = (event) => {
+          if (event.data.size === 0) {
+            return;
+          }
+
+          if (state.listen?.readyState === WebSocket.OPEN) {
+            state.listen.send(event.data);
+          } else {
+            state.pendingAudio.push(event.data);
+          }
+        };
+        recorder.start(100);
+        state.recorder = recorder;
+      }
     } catch {
       cleanUp();
       setError("Microphone access was blocked. Allow it in your browser to call.");
@@ -763,7 +833,10 @@ export function useVoiceCall({
       })
       .catch(() => undefined);
 
-    const listen = new WebSocket(data.deepgram.listenUrl, ["bearer", data.deepgram.accessToken]);
+    const listenUrl = state.usingRawPcm
+      ? appendPcmQuery(data.deepgram.listenUrl, INPUT_PCM_RATE)
+      : data.deepgram.listenUrl;
+    const listen = new WebSocket(listenUrl, ["bearer", data.deepgram.accessToken]);
     state.listen = listen;
     listen.onmessage = (event) => {
       if (typeof event.data === "string") handleTranscript(event.data);

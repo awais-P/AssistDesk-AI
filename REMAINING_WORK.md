@@ -82,6 +82,34 @@
 
 ---
 
+## 2b. Reported Bugs & Required Missing Features (5 Dec QA)
+
+### Bugs / Issues (fix first)
+- [x] **Login 10-min cooldown UX & enforcement**: Fixed UTC vs local timestamp skew between `consumeRateLimit` and `peekRateLimit` in `src/lib/rate-limit.ts`, exposed `retryAfterSeconds` from `app/api/auth/login/route.ts`, and added a live `M:SS` countdown + disabled button in `app/login/page.tsx`.
+- [x] **Edit Knowledge Source in `AI Agents → Sources`**: Added `Edit` modal support (`PATCH /api/knowledge-sources/[id]`) directly inside `src/components/dashboard/agent-configuration-workspace.tsx`.
+- [x] **Sidebar resets scroll position on tab change**: Changed desktop `<aside>` to sticky viewport height (`lg:sticky lg:top-0 lg:h-screen`) in `src/components/dashboard/dashboard-sidebar.tsx` so `<nav>` keeps its scroll position across navigation.
+- [x] **Assign existing KB source inside `AI Agents → Sources` & unify Add Source UI**: Added `"Attach Existing"` tab + `"Detach from agent"` action and aligned Title / URL crawl / File options in `src/components/dashboard/agent-configuration-workspace.tsx`.
+- [x] **Validate team member exists in `Assign To` automation**: Validated assigned team member against active workspace users on `POST /api/ai-agents/[id]/automations` and replaced raw textbox with an active team member selector.
+- [x] **Escalation UI overlay on chat box**: Fixed escalation banner flex shrink/overflow (`shrink-0 max-h-44 overflow-y-auto` + `min-h-0 overflow-hidden`) inside `src/components/dashboard/chats-workspace.tsx`.
+- [x] **Same email resumes existing chat**: Updated `verifyVisitorOtpChallenge` + `getSessionForMessage` (`src/lib/widget-session.ts`), `app/api/widget/[widgetId]/verify/route.ts`, and `src/components/widget/chatbot-widget-client.tsx` to resume an existing open (`ACTIVE`/`ESCALATED`) session instead of splitting threads.
+- [x] **Invited Agent stuck on onboarding (`/setup`) from email verification link**: Skipped `/setup` redirect for non-`OWNER`/`ADMIN` roles in `app/api/auth/verify/route.ts` and `app/api/auth/login/route.ts`, and guarded `app/setup/page.tsx`.
+- [x] **Hide `/dashboard/users` & block team lookup for `AGENT` role**: Gated `app/dashboard/users/page.tsx` on `team.manage` and filtered `DashboardSidebar` links via `hiddenSections` in `app/dashboard/layout.tsx`.
+- [x] **Voice recording Firefox codec/library prompt & cross-browser compat**: Replaced `MediaRecorder` codec negotiation with Web Audio `AudioContext` `linear16` 16 kHz PCM capture (`ScriptProcessorNode` downsampling, with fallback only if Web Audio is absent) in `src/components/widget/use-voice-call.ts`.
+- [x] **Connect Email button color mismatch**: Matched `Connect Email` button styling in `src/components/dashboard/integrations-workspace.tsx` with the dark channel buttons (`secondaryButtonClassName`).
+- [x] **Enable Voice Calls & remove `Coming soon` in Integrations**: Replaced placeholder `Coming soon` Voice row in `src/components/dashboard/integrations-workspace.tsx` + `app/dashboard/integrations/page.tsx` with live Voice status & chatbot links.
+- [x] **`AI Agents → Automations` Configure UI clarity**: Replaced generic `summary` textbox in `src/components/dashboard/agent-configuration-workspace.tsx` with team dropdown (`assign-to`), duration + unit picker (`ai-follow-up` / `close-ticket`), and inline error display.
+- [x] **Order placements & customer data indexing**: Connected `create_sales_ticket` chat order capture with `resolveContact` unified Contact indexing (external e-commerce store sync remains tracked in Missing Features below).
+
+### Required Missing Features
+- [ ] **Strict Free tier limits**: Enforce `1` AI assistant, `1` free KB source with word cap, and block AI tools/actions and escalations on `FREE` (`src/lib/billing-plans.ts`, `loadAgentToolset`, `escalation.ts`, `knowledge-indexing.ts`).
+- [ ] **Human agent avatars in Chat**: Render `User.avatarUrl` (already uploaded via `/api/profile/avatar`) next to human agent messages in `/dashboard/chats` and `/widget/[widgetId]`.
+- [ ] **Active hydration / live auto-refresh**: Stream live Postgres `LISTEN/NOTIFY` SSE / React Query updates into Tickets, Escalations, Leads, Refunds, and Logs instead of requiring manual refreshes.
+- [ ] **Active topic/context refresh on topic shift**: Detect topic changes mid-conversation in `session-memory.ts` and refresh `session.summary` / `memoryUpdatedAt` immediately.
+- [ ] **AI Lead Detection Tool + customizable keywords in Automations**: Add `WorkspaceSetting.leadIntentKeywords` + optional LLM intent-classifier toggle under Automations alongside `capture_lead`.
+- [ ] **Two-way Ticket ⇄ Chat replies for order tickets**: Mirror human replies made inside `/dashboard/tickets/[id]` back into the linked `ChatSession` (Widget / WhatsApp / Slack) so customers continue receiving order ticket updates in-chat and by email.
+
+---
+
 ## 3. Needs an account or key from the team ⚠️
 
 | Service | What it unlocks | Free option | Status |

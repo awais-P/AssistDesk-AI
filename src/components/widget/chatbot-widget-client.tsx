@@ -769,6 +769,7 @@ export function ChatbotWidgetClient({
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         verified?: boolean;
+        sessionToken?: string;
         session?: WidgetSessionState | null;
       };
 
@@ -783,7 +784,12 @@ export function ChatbotWidgetClient({
 
       setVerificationRequired(null);
       setOtpCode("");
-      await loadHistory();
+      if (data.sessionToken) {
+        setMessages([]);
+        setSessionToken(data.sessionToken);
+      } else {
+        await loadHistory();
+      }
     } catch {
       setOtpError("Could not reach the server. Please try again.");
     } finally {

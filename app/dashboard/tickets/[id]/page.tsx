@@ -1,6 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentSession } from "@/src/lib/auth";
+import { can } from "@/src/lib/permissions";
 import { prisma } from "@/src/lib/prisma";
+import { loadWorkspaceSalesTicketConfig } from "@/src/lib/sales-ticket-settings";
+import { parseTicketCustomFieldValues } from "@/src/lib/sales-tickets";
 import { TicketDetailWorkspace } from "@/src/components/dashboard/ticket-detail-workspace";
 
 type TicketDetailPageProps = {
@@ -34,7 +37,7 @@ export default async function TicketDetailPage({
     redirect("/login");
   }
 
-  const [ticket, cannedResponses, users, tags, settings] = await Promise.all([
+  const [ticket, cannedResponses, users, tags, settings, salesConfig] = await Promise.all([
     prisma.ticket.findFirst({
       where: {
         id,
@@ -47,8 +50,20 @@ export default async function TicketDetailPage({
         previewText: true,
         requesterName: true,
         requesterEmail: true,
+        requesterPhone: true,
+        contact: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+          },
+        },
         source: true,
+        type: true,
         status: true,
+        customStatus: true,
+        customFields: true,
         priority: true,
         createdAt: true,
         updatedAt: true,
@@ -159,6 +174,7 @@ export default async function TicketDetailPage({
         timezone: true,
       },
     }),
+    loadWorkspaceSalesTicketConfig(session.user.workspaceId),
   ]);
 
   if (!ticket) {
@@ -179,8 +195,13 @@ export default async function TicketDetailPage({
         previewText: ticket.previewText,
         requesterName: ticket.requesterName,
         requesterEmail: ticket.requesterEmail,
+        requesterPhone: ticket.requesterPhone,
+        contact: ticket.contact,
         source: ticket.source,
+        type: ticket.type,
         status: ticket.status,
+        customStatus: ticket.customStatus,
+        customFields: parseTicketCustomFieldValues(ticket.customFields),
         priority: ticket.priority,
         createdAt: ticket.createdAt.toISOString(),
         updatedAt: ticket.updatedAt.toISOString(),
@@ -230,6 +251,8 @@ export default async function TicketDetailPage({
       }))}
       users={users}
       tags={tags}
+      salesStatuses={salesConfig.statuses}
+      canConfigureSales={can(session.user, "agents.manage")}
       timeZone={resolveTimeZone(settings?.timezone)}
     />
   );

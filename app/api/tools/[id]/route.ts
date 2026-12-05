@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { auditUser } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
+import { loadSalesTicketToolParameters } from "@/src/lib/sales-ticket-settings";
 import { BUILT_IN_BY_KEY } from "@/src/lib/tools/builtin-tools";
 import { type HttpToolInput, httpToolData, serializeTool, validateHttpTool } from "@/src/lib/tools/tool-admin";
 
@@ -115,8 +116,12 @@ export async function PATCH(request: Request, context: ToolRouteContext) {
     data,
     include: { bindings: { select: { agentId: true } } },
   });
+  const salesParameters =
+    updated.builtInKey === "create_sales_ticket"
+      ? await loadSalesTicketToolParameters(workspaceId)
+      : undefined;
 
-  return NextResponse.json({ tool: serializeTool(updated) });
+  return NextResponse.json({ tool: serializeTool(updated, undefined, salesParameters) });
 }
 
 /** Only custom tools can be deleted; built-in actions are switched off instead. */

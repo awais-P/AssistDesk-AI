@@ -208,9 +208,10 @@ type DashboardSidebarProps = {
     role: string;
     avatarUrl?: string | null;
   };
+  hiddenSections?: string[];
 };
 
-export function DashboardSidebar({ user }: DashboardSidebarProps) {
+export function DashboardSidebar({ user, hiddenSections = [] }: DashboardSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { targetHref, isPending, navigate } = useDashboardNavigation();
@@ -352,7 +353,7 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
         inert={!isDesktop && !isDrawerOpen}
         aria-label="Dashboard navigation"
         {...(isDrawerOpen ? { role: "dialog", "aria-modal": true } : {})}
-        className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-[270px] max-w-[85vw] flex-col border-r border-white/10 bg-[#111111] transition-transform duration-200 lg:static lg:z-auto lg:h-auto lg:min-h-screen lg:w-auto lg:max-w-none lg:translate-none lg:transition-none ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-[270px] max-w-[85vw] flex-col border-r border-white/10 bg-[#111111] transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-auto lg:max-w-none lg:translate-none lg:transition-none ${
           isDrawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -397,7 +398,7 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
 
               <div className="mt-1 space-y-0.5">
                 {dashboardItems
-                  .filter((item) => item.group === group)
+                  .filter((item) => item.group === group && !hiddenSections.includes(item.section))
                   .map((item) => {
                     const isTarget = targetHref === item.href;
                     const isActive = targetHref

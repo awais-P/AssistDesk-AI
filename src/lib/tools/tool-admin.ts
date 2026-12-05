@@ -41,6 +41,7 @@ export function maskHeaderValue(value: string) {
 export function serializeTool(
   row: AgentTool & { bindings?: Array<{ agentId: string }> },
   stats?: { calls: number; success: number; errors: number; avgLatencyMs: number | null },
+  dynamicParameters?: ToolParameter[],
 ) {
   const builtIn = row.builtInKey ? BUILT_IN_BY_KEY.get(row.builtInKey) : null;
   const headers = parseToolHeaders(row.httpHeaders);
@@ -54,7 +55,7 @@ export function serializeTool(
     type: row.type,
     builtInKey: row.builtInKey,
     effect: builtIn ? builtIn.effect : (row.httpMethod ?? "GET") === "GET" ? "READ" : "WRITE",
-    parameters: builtIn ? builtIn.parameters : parseToolParameters(row.parameters),
+    parameters: builtIn ? (dynamicParameters ?? builtIn.parameters) : parseToolParameters(row.parameters),
     httpMethod: row.httpMethod,
     httpUrl: row.httpUrl,
     httpHeaders: headers.map((header) => ({ name: header.name, secret: header.secret, value: header.secret ? maskHeaderValue(header.value) : header.value })),

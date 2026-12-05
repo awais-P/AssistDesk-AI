@@ -30,6 +30,11 @@ enum TicketStatus {
   CLOSED
 }
 
+enum TicketType {
+  SUPPORT
+  SALES
+}
+
 enum TicketPriority {
   LOW
   MEDIUM
@@ -400,9 +405,13 @@ model Ticket {
   previewText    String?
   requesterName  String?
   requesterEmail String?
+  requesterPhone String?
   contactId      String?
   source         TicketSource    @default(WEB)
+  type           TicketType      @default(SUPPORT)
   status         TicketStatus    @default(OPEN)
+  customStatus   String?
+  customFields   Json?
   priority       TicketPriority  @default(MEDIUM)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
@@ -427,6 +436,7 @@ model Ticket {
   @@index([workspaceId, requesterEmail])
   @@index([workspaceId, createdAt])
   @@index([workspaceId, status, createdAt])
+  @@index([workspaceId, type, createdAt])
   @@index([workspaceId, priority, createdAt])
 }
 
@@ -535,6 +545,8 @@ model WorkspaceSetting {
   promptsSeeded                Boolean   @default(false)
   /// Module 11: optional retention window (days) for AuditLog rows; null keeps forever.
   auditRetentionDays           Int?
+  salesTicketFields            Json?
+  salesTicketStatuses          Json?
   createdAt                    DateTime  @default(now())
   updatedAt                    DateTime  @updatedAt
   workspace                    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

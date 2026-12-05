@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SalesTicketSettingsModal } from "../sales-ticket-settings-modal";
 import {
   Badge,
   Card,
@@ -110,6 +111,7 @@ const builtInExamples: Record<string, string> = {
   get_customer_info: "“What email do you have for me?”",
   lookup_ticket_status: "“What's the status of AD-1042?”",
   create_ticket: "“My kettle stopped working, can someone look at it?”",
+  create_sales_ticket: "“I want to buy 5 mechanical keyboards — my email is ali@example.com.”",
   capture_lead: "“I'd like a quote for 50 seats.”",
   escalate_to_human: "“Can I talk to a person?”",
   check_availability: "“Do you have anything free on Thursday?”",
@@ -822,6 +824,7 @@ export function ToolsWorkspace() {
   const [draft, setDraft] = useState<HttpDraft | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showSalesConfig, setShowSalesConfig] = useState(false);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -924,6 +927,11 @@ export function ToolsWorkspace() {
         <button type="button" onClick={() => setTesting(tool)} className={secondaryButtonClass}>
           Test
         </button>
+        {tool.builtInKey === "create_sales_ticket" ? (
+          <button type="button" onClick={() => setShowSalesConfig(true)} className={secondaryButtonClass}>
+            Fields &amp; Statuses
+          </button>
+        ) : null}
       </div>
     </li>
   );
@@ -1108,6 +1116,14 @@ export function ToolsWorkspace() {
           );
           setNotice({ tone: "success", text: created ? `Created “${tool.name}”. Run a test to check the connection.` : `Saved “${tool.name}”.` });
           if (created) setTesting(tool);
+        }}
+      />
+      <SalesTicketSettingsModal
+        open={showSalesConfig}
+        onClose={() => setShowSalesConfig(false)}
+        onSaved={() => {
+          setNotice({ tone: "success", text: "Saved sales ticket custom fields and statuses." });
+          void load();
         }}
       />
     </div>

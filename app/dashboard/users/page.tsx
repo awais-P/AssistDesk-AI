@@ -13,6 +13,10 @@ export default async function UsersPage() {
     redirect("/login");
   }
 
+  if (!can(session.user, "team.manage")) {
+    redirect("/dashboard");
+  }
+
   const [users, sessions] = await Promise.all([
     prisma.user.findMany({
       where: {

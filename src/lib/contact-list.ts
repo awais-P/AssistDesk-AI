@@ -73,7 +73,9 @@ export type ContactDetail = {
     reference: string;
     ticketNumber: number;
     subject: string;
+    type: string;
     status: string;
+    customStatus: string | null;
     priority: string;
     source: string;
     createdAt: string;
@@ -205,7 +207,9 @@ export async function loadContactDetail(
           id: true,
           ticketNumber: true,
           subject: true,
+          type: true,
           status: true,
+          customStatus: true,
           priority: true,
           source: true,
           createdAt: true,
@@ -262,7 +266,9 @@ export async function loadContactDetail(
       reference: `${ticket.inbox?.ticketPrefix ?? "AD"}-${ticket.ticketNumber}`,
       ticketNumber: ticket.ticketNumber,
       subject: ticket.subject,
+      type: ticket.type,
       status: ticket.status,
+      customStatus: ticket.customStatus,
       priority: ticket.priority,
       source: ticket.source,
       createdAt: ticket.createdAt.toISOString(),

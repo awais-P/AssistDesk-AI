@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -10,6 +11,12 @@ import {
   type CannedVariableValues,
   type MarkdownFormat,
 } from "@/src/lib/canned-variables";
+import {
+  parseTicketCustomFieldValues,
+  type SalesTicketFieldValue,
+  type SalesTicketStatusItem,
+} from "@/src/lib/sales-tickets";
+import { SalesTicketSettingsModal } from "./sales-ticket-settings-modal";
 
 type TicketMessageItem = {
   id: string;
@@ -44,8 +51,18 @@ type TicketDetail = {
   previewText: string | null;
   requesterName: string | null;
   requesterEmail: string | null;
+  requesterPhone?: string | null;
+  contact?: {
+    id: string;
+    name: string | null;
+    email: string | null;
+    phone: string | null;
+  } | null;
   source: string;
+  type?: string;
   status: string;
+  customStatus?: string | null;
+  customFields?: SalesTicketFieldValue[];
   priority: string;
   createdAt: string;
   updatedAt: string;
@@ -90,6 +107,8 @@ type TicketDetailWorkspaceProps = {
     name: string;
     color: string;
   }>;
+  salesStatuses?: SalesTicketStatusItem[];
+  canConfigureSales?: boolean;
   timeZone: string;
 };
 
@@ -100,8 +119,18 @@ type TicketApiShape = {
   previewText: string | null;
   requesterName: string | null;
   requesterEmail: string | null;
+  requesterPhone?: string | null;
+  contact?: {
+    id: string;
+    name: string | null;
+    email: string | null;
+    phone: string | null;
+  } | null;
   source: string;
+  type?: string;
   status: string;
+  customStatus?: string | null;
+  customFields?: unknown;
   priority: string;
   createdAt: string;
   updatedAt: string;
@@ -154,8 +183,13 @@ function mapTicketFromApi(ticket: TicketApiShape): TicketDetail {
     previewText: ticket.previewText,
     requesterName: ticket.requesterName,
     requesterEmail: ticket.requesterEmail,
+    requesterPhone: ticket.requesterPhone ?? null,
+    contact: ticket.contact ?? null,
     source: ticket.source,
+    type: ticket.type ?? "SUPPORT",
     status: ticket.status,
+    customStatus: ticket.customStatus ?? null,
+    customFields: parseTicketCustomFieldValues(ticket.customFields),
     priority: ticket.priority,
     createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt,
@@ -407,10 +441,14 @@ export function TicketDetailWorkspace({
   cannedResponses,
   users,
   tags,
+  salesStatuses: initialSalesStatuses = [],
+  canConfigureSales = false,
   timeZone,
 }: TicketDetailWorkspaceProps) {
   const router = useRouter();
   const [ticket, setTicket] = useState(initialTicket);
+  const [salesStatuses, setSalesStatuses] = useState<SalesTicketStatusItem[]>(initialSalesStatuses);
+  const [showSalesConfig, setShowSalesConfig] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("activity");
   const [composerMode, setComposerMode] = useState<ComposerMode>("reply");
   const [composerValue, setComposerValue] = useState("");
@@ -760,8 +798,13 @@ export function TicketDetailWorkspace({
             <span className="rounded-lg bg-[#151515] px-3 py-1 text-sm font-semibold text-slate-300">
               #{ticket.ticketNumber}
             </span>
+            {ticket.type === "SALES" ? (
+              <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-200">
+                Sales Ticket
+              </span>
+            ) : null}
             <span className={statusBadgeClass(ticket.status)}>
-              {formatTicketLabel(ticket.status)}
+              {ticket.customStatus || formatTicketLabel(ticket.status)}
             </span>
           </div>
           <p className="mt-3 text-base text-slate-400">
@@ -1198,8 +1241,77 @@ export function TicketDetailWorkspace({
                 </svg>
                 <span className="break-all">{ticket.requesterEmail || "No requester email"}</span>
               </div>
+              {ticket.requesterPhone ? (
+                <div className="flex items-center gap-3">
+                  <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />
+                  </svg>
+                  <span className="break-all">{ticket.requesterPhone}</span>
+                </div>
+              ) : null}
+              {ticket.contact ? (
+                <div className="pt-1">
+                  <Link
+                    href={`/dashboard/contacts/${ticket.contact.id}`}
+                    className="inline-flex items-center rounded-lg border border-white/10 bg-[#111111] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#1a1a1a]"
+                  >
+                    Open Contact Profile →
+                  </Link>
+                </div>
+              ) : null}
             </div>
           </section>
+
+          {ticket.type === "SALES" || ticket.customStatus || (ticket.customFields && ticket.customFields.length > 0) ? (
+            <section className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-6">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[1.45rem] font-semibold text-white">Sales Pipeline</h2>
+                {canConfigureSales ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowSalesConfig(true)}
+                    className="rounded-lg border border-white/10 bg-[#111111] px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-[#1a1a1a]"
+                  >
+                    Manage statuses
+                  </button>
+                ) : null}
+              </div>
+
+              {salesStatuses.length > 0 ? (
+                <div className="mt-4">
+                  <label htmlFor="ticket-custom-status" className="block text-sm font-medium text-slate-300">
+                    Custom Status
+                  </label>
+                  <select
+                    id="ticket-custom-status"
+                    value={ticket.customStatus ?? salesStatuses[0]?.label ?? ""}
+                    disabled={isUpdating}
+                    onChange={(event) =>
+                      void updateTicket("status", { customStatus: event.target.value })
+                    }
+                    className="mt-2 w-full rounded-xl border border-white/10 bg-[#111111] px-3 py-2.5 text-sm text-white outline-none disabled:opacity-60"
+                  >
+                    {salesStatuses.map((item) => (
+                      <option key={item.key} value={item.label}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              {ticket.customFields && ticket.customFields.length > 0 ? (
+                <dl className="mt-5 space-y-2.5 border-t border-white/10 pt-4 text-sm">
+                  {ticket.customFields.map((field) => (
+                    <div key={`${field.key}-${field.label}`} className="flex justify-between gap-3">
+                      <dt className="text-slate-400">{field.label}</dt>
+                      <dd className="text-right font-medium text-white break-words">{field.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+            </section>
+          ) : null}
 
           <section className="rounded-2xl border border-white/10 bg-[#0a0a0a] p-6">
             <h2 className="text-[1.55rem] font-semibold text-white">Properties</h2>
@@ -1407,6 +1519,15 @@ export function TicketDetailWorkspace({
           </section>
         </aside>
       </div>
+
+      <SalesTicketSettingsModal
+        open={showSalesConfig}
+        onClose={() => setShowSalesConfig(false)}
+        onSaved={(config) => {
+          setSalesStatuses(config.statuses);
+          setSuccess("Updated sales ticket custom fields and statuses.");
+        }}
+      />
     </div>
   );
 }

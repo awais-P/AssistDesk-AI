@@ -20,6 +20,10 @@ export default async function SetupPage() {
     redirect(`/verify-email?pending=true&email=${encodeURIComponent(session.user.email)}`);
   }
 
+  if (session.user.role !== "OWNER" && session.user.role !== "ADMIN") {
+    redirect("/dashboard");
+  }
+
   const setupState = await getWorkspaceSetupState(session.user.workspaceId);
 
   if (!setupState) {

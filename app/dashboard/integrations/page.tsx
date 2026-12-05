@@ -6,6 +6,7 @@ import {
   integrationInclude,
   serializeIntegration,
 } from "@/src/lib/integrations/serialize";
+import { isVoiceConfigured, voiceModels } from "@/src/lib/voice";
 import { IntegrationsWorkspace } from "@/src/components/dashboard/integrations-workspace";
 
 export default async function IntegrationsPage() {
@@ -63,6 +64,7 @@ export default async function IntegrationsPage() {
         name: true,
         isActive: true,
         widgetId: true,
+        voiceEnabled: true,
       },
     }),
   ]);
@@ -79,6 +81,10 @@ export default async function IntegrationsPage() {
       inboxes={inboxes}
       agents={agents}
       initialChatbots={chatbots}
+      voiceConfig={{
+        configured: isVoiceConfigured(),
+        ...voiceModels(),
+      }}
     />
   );
 }

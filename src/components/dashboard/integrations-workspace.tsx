@@ -48,6 +48,7 @@ type ChatbotItem = {
   name: string;
   isActive: boolean;
   widgetId: string;
+  voiceEnabled?: boolean;
 };
 
 type IntegrationsWorkspaceProps = {
@@ -55,6 +56,11 @@ type IntegrationsWorkspaceProps = {
   inboxes: InboxesOption[];
   agents: AgentOption[];
   initialChatbots: ChatbotItem[];
+  voiceConfig?: {
+    configured: boolean;
+    speechToText: string;
+    textToSpeech: string;
+  };
 };
 
 type FormState = {
@@ -428,6 +434,7 @@ export function IntegrationsWorkspace({
   inboxes,
   agents,
   initialChatbots,
+  voiceConfig = { configured: false, speechToText: "nova-3", textToSpeech: "aura-2-thalia-en" },
 }: IntegrationsWorkspaceProps) {
   const [integrations, setIntegrations] = useState(initialIntegrations);
   const [chatbots, setChatbots] = useState(initialChatbots);
@@ -889,7 +896,7 @@ export function IntegrationsWorkspace({
         <button
           type="button"
           onClick={() => openDrawer("EMAIL")}
-          className={primaryButtonClassName}
+          className={secondaryButtonClassName}
         >
           Connect Email
         </button>
@@ -1141,35 +1148,55 @@ export function IntegrationsWorkspace({
             );
           })}
 
-          <li
-            aria-disabled="true"
-            className={`grid gap-4 px-5 py-4 opacity-60 ${rowGridClassName} lg:items-center`}
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <ChannelIcon type="VOICE" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-white">Voice Calls</p>
-                <p className="truncate text-xs text-slate-400">
-                  Real-time voice intake and transcription
+          {(() => {
+            const voiceChatbots = chatbots.filter((bot) => bot.voiceEnabled);
+            const voiceStatus: IntegrationStatus =
+              voiceConfig.configured && voiceChatbots.length > 0
+                ? "CONNECTED"
+                : voiceConfig.configured
+                  ? "CONNECTING"
+                  : "DISCONNECTED";
+
+            return (
+              <li className={`grid gap-4 px-5 py-4 ${rowGridClassName} lg:items-center`}>
+                <div className="flex min-w-0 items-center gap-3">
+                  <ChannelIcon type="VOICE" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-white">Voice Calls</p>
+                    <p className="truncate text-xs text-slate-400">
+                      Deepgram real-time speech ({voiceConfig.speechToText} / {voiceConfig.textToSpeech})
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <span className={statusBadge(voiceStatus)}>
+                    {voiceStatus === "CONNECTED"
+                      ? `Live (${voiceChatbots.length} chatbot${voiceChatbots.length === 1 ? "" : "s"})`
+                      : voiceConfig.configured
+                        ? "Ready (enable on chatbot)"
+                        : "Needs API Key"}
+                  </span>
+                </div>
+                <p className="truncate text-sm text-slate-300">
+                  {voiceChatbots.length > 0
+                    ? voiceChatbots.map((bot) => bot.name).join(", ")
+                    : "None enabled"}
                 </p>
-              </div>
-            </div>
-            <div>
-              <span className={statusBadge("DISCONNECTED")}>Coming soon</span>
-            </div>
-            <p className="text-sm text-slate-500">—</p>
-            <p className="text-sm text-slate-500">—</p>
-            <span className="text-sm text-slate-500">—</span>
-            <div className="flex lg:justify-end">
-              <button
-                type="button"
-                disabled
-                className="inline-flex cursor-not-allowed items-center justify-center rounded-lg border border-white/10 bg-[#111111] px-3 py-2 text-xs font-semibold text-slate-500"
-              >
-                Coming Soon
-              </button>
-            </div>
-          </li>
+                <p className="text-sm text-slate-400">Website Widget</p>
+                <span className="text-sm text-slate-300">
+                  {voiceConfig.configured ? "Ready" : "Off"}
+                </span>
+                <div className="flex lg:justify-end">
+                  <Link
+                    href={chatbots[0] ? `/dashboard/chatbots/${chatbots[0].id}` : "/dashboard/chatbots"}
+                    className={secondaryButtonClassName}
+                  >
+                    Configure Voice
+                  </Link>
+                </div>
+              </li>
+            );
+          })()}
         </ul>
       </section>
 

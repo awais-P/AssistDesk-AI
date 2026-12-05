@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { formatTicketLabel } from "@/src/lib/canned-variables";
+import type { SalesTicketStatusItem } from "@/src/lib/sales-tickets";
 import { DashboardPageHeader } from "./dashboard-page-header";
+import { SalesTicketSettingsModal } from "./sales-ticket-settings-modal";
 
 export type TicketSort = "newest" | "oldest" | "updated" | "priority";
 
 export type TicketFilters = {
   q: string;
+  type: string;
   status: string;
   priority: string;
   source: string;
@@ -24,8 +27,12 @@ type TicketItem = {
   previewText: string | null;
   requesterName: string | null;
   requesterEmail: string | null;
+  requesterPhone?: string | null;
+  contactId?: string | null;
   source: string;
+  type?: string;
   status: string;
+  customStatus?: string | null;
   priority: string;
   createdAt: string;
   inboxName: string | null;
@@ -42,6 +49,7 @@ type NamedOption = {
 
 type TicketsClientProps = {
   tickets: TicketItem[];
+  salesStatuses?: SalesTicketStatusItem[];
   total: number;
   page: number;
   pageSize: number;
@@ -88,7 +96,7 @@ const sortOptions: Array<{ value: TicketSort; label: string }> = [
   { value: "priority", label: "Highest priority" },
 ];
 
-const filterKeys: FilterKey[] = ["priority", "status", "source", "assignee", "inbox", "tag"];
+const filterKeys: FilterKey[] = ["type", "priority", "status", "source", "assignee", "inbox", "tag"];
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -439,6 +447,7 @@ function TicketActionMenu({
 
 export function TicketsClient({
   tickets,
+  salesStatuses = [],
   total,
   page,
   pageSize,
@@ -456,6 +465,7 @@ export function TicketsClient({
   const [view, setView] = useState<ViewMode>("list");
   const [openMenu, setOpenMenu] = useState<MenuName>(null);
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
+  const [showSalesConfig, setShowSalesConfig] = useState(false);
   const [ticketMenuId, setTicketMenuId] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -516,6 +526,15 @@ export function TicketsClient({
   const tagOptions: Option[] = tags.map((tag) => ({ value: tag.id, label: tag.name }));
 
   const filterMenus: Array<{ key: FilterKey; label: string; options: Option[] }> = [
+    {
+      key: "type",
+      label: "Type",
+      options: [
+        { value: "", label: "All" },
+        { value: "SUPPORT", label: "Support" },
+        { value: "SALES", label: "Sales" },
+      ],
+    },
     { key: "priority", label: "Priority", options: enumOptions(priorityValues) },
     { key: "status", label: "Status", options: enumOptions(statusValues) },
     // "State" in the SRS means the channel a ticket arrived through (UI-33).
@@ -570,6 +589,7 @@ export function TicketsClient({
     setSearchInput("");
     navigate({
       q: "",
+      type: "",
       status: "",
       priority: "",
       source: "",
@@ -872,14 +892,37 @@ export function TicketsClient({
   }
 
   function renderBadges(ticket: TicketItem) {
+    const matchedSalesStatus = ticket.customStatus
+      ? salesStatuses.find(
+          (item) => item.label.toLowerCase() === ticket.customStatus?.toLowerCase(),
+        )
+      : null;
+
     return (
       <div className="mt-4 flex flex-wrap gap-2">
+        {ticket.type === "SALES" ? (
+          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+            Sales
+          </span>
+        ) : null}
         <span className={priorityClass(ticket.priority)}>
           {formatTicketLabel(ticket.priority)}
         </span>
-        <span className={statusClass(ticket.status)}>
-          {formatTicketLabel(ticket.status)}
-        </span>
+        {ticket.customStatus ? (
+          <span
+            className="rounded-full border px-2.5 py-1 text-xs font-medium text-white"
+            style={{
+              borderColor: matchedSalesStatus?.color ?? "rgba(255,255,255,0.2)",
+              backgroundColor: "rgba(255,255,255,0.06)",
+            }}
+          >
+            {ticket.customStatus}
+          </span>
+        ) : (
+          <span className={statusClass(ticket.status)}>
+            {formatTicketLabel(ticket.status)}
+          </span>
+        )}
         {ticket.tags.map((tag) => (
           <span
             key={`${ticket.id}-${tag}`}
@@ -893,6 +936,7 @@ export function TicketsClient({
   }
 
   function renderRequester(ticket: TicketItem) {
+    const contactText = [ticket.requesterEmail, ticket.requesterPhone].filter(Boolean).join(" · ");
     return (
       <div className="flex min-w-0 items-center gap-3">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1b1b1b] text-xs font-semibold text-white">
@@ -903,7 +947,7 @@ export function TicketsClient({
             {ticket.requesterName ?? "Unknown requester"}
           </p>
           <p className="truncate text-xs text-slate-400">
-            {ticket.requesterEmail ?? "No email added"}
+            {contactText || "No email or phone"}
           </p>
         </div>
       </div>
@@ -981,6 +1025,14 @@ export function TicketsClient({
         </div>
 
         <div className="flex flex-wrap gap-2.5 xl:justify-end">
+          <button
+            type="button"
+            onClick={() => setShowSalesConfig(true)}
+            className="inline-flex h-9 items-center justify-center rounded-lg border border-white/10 bg-[#111111] px-3.5 text-sm font-medium text-white transition hover:bg-[#191919]"
+          >
+            Sales Setup
+          </button>
+
           <button
             type="button"
             aria-expanded={advancedFiltersOpen}
@@ -1533,6 +1585,15 @@ export function TicketsClient({
           </div>
         </div>
       ) : null}
+
+      <SalesTicketSettingsModal
+        open={showSalesConfig}
+        onClose={() => setShowSalesConfig(false)}
+        onSaved={() => {
+          setSuccess("Saved sales ticket custom fields and statuses.");
+          refreshList();
+        }}
+      />
     </div>
   );
 }

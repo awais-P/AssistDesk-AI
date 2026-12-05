@@ -15,6 +15,7 @@ import { RATE_LIMITS, type RateLimitResult, consumeRateLimit } from "./rate-limi
 import { safeEqual, signPayload } from "./secrets";
 import {
   closeSession,
+  createSessionCredentials,
   getExpiryReason,
   getIdleTimeoutMinutes,
   getSessionExpiresAt,
@@ -231,7 +232,7 @@ export async function verifyVisitorOtpChallenge({
   session: WidgetSession;
   code: string;
 }): Promise<
-  | { ok: true; session: WidgetSession }
+  | { ok: true; session: WidgetSession; newToken: string | null }
   | { ok: false; error: string; status: number }
 > {
   if (!session.pendingVerifyContactId || !session.verifyCodeHash || !session.verifyCodeExpiresAt) {
@@ -296,13 +297,76 @@ export async function verifyVisitorOtpChallenge({
     });
   }
 
+  const now = new Date();
+  const openCandidates = await prisma.chatSession.findMany({
+    where: {
+      workspaceId,
+      chatbotId: session.chatbotId,
+      contactId: targetContact.id,
+      id: { not: session.id },
+      status: { in: ["ACTIVE", "ESCALATED"] },
+    },
+    orderBy: { lastActivityAt: "desc" },
+    take: 3,
+    include: sessionInclude,
+  });
+  const existingOpen =
+    openCandidates.find((candidate) => !getExpiryReason(candidate, now)) ?? null;
+
+  if (existingOpen) {
+    const { token: newToken, tokenHash } = createSessionCredentials();
+
+    await prisma.chatMessage
+      .updateMany({
+        where: { sessionId: session.id },
+        data: { sessionId: existingOpen.id },
+      })
+      .catch(() => undefined);
+
+    const resumed = await prisma.chatSession.update({
+      where: { id: existingOpen.id },
+      data: {
+        sessionTokenHash: tokenHash,
+        customerEmail:
+          targetContact.email ?? session.pendingVerifyEmail ?? existingOpen.customerEmail,
+        customerPhone: targetContact.phone ?? existingOpen.customerPhone,
+        visitorId: existingOpen.visitorId ?? session.visitorId,
+        identityVerifiedAt: now,
+        pendingVerifyContactId: null,
+        pendingVerifyEmail: null,
+        verifyCodeHash: null,
+        verifyCodeExpiresAt: null,
+        verifyAttempts: 0,
+        lastActivityAt: now,
+      },
+      include: sessionInclude,
+    });
+
+    await prisma.chatSession
+      .delete({ where: { id: session.id } })
+      .catch(async () => {
+        await closeSession(session.id, "CLOSED_BY_CUSTOMER").catch(() => undefined);
+      });
+
+    await recordSessionEvent({
+      workspaceId,
+      sessionId: resumed.id,
+      contactId: targetContact.id,
+      type: "IDENTITY_LINKED",
+      detail:
+        "Customer verified email via one-time code and resumed their existing open conversation.",
+    });
+
+    return { ok: true, session: resumed, newToken };
+  }
+
   const updated = await prisma.chatSession.update({
     where: { id: session.id },
     data: {
       contactId: targetContact.id,
       customerEmail: targetContact.email ?? session.pendingVerifyEmail ?? session.customerEmail,
       customerPhone: targetContact.phone ?? session.customerPhone,
-      identityVerifiedAt: new Date(),
+      identityVerifiedAt: now,
       pendingVerifyContactId: null,
       pendingVerifyEmail: null,
       verifyCodeHash: null,
@@ -320,7 +384,7 @@ export async function verifyVisitorOtpChallenge({
     detail: "Customer verified email via one-time code; conversation linked to their customer record.",
   });
 
-  return { ok: true, session: updated };
+  return { ok: true, session: updated, newToken: null };
 }
 
 type SessionForMessage =
@@ -417,6 +481,52 @@ export async function getSessionForMessage({
       previous: null,
       verificationRequired,
     };
+  }
+
+  // Reuse an existing open conversation for the same trusted contact on this chatbot
+  // instead of splitting into duplicate ACTIVE/ESCALATED threads across tabs or devices.
+  if (!deferredVerifyContact && contact) {
+    const now = new Date();
+    const openCandidates = await prisma.chatSession.findMany({
+      where: {
+        workspaceId: chatbot.workspaceId,
+        chatbotId: chatbot.id,
+        contactId: contact.id,
+        status: { in: ["ACTIVE", "ESCALATED"] },
+      },
+      orderBy: { lastActivityAt: "desc" },
+      take: 3,
+      include: sessionInclude,
+    });
+    const openSession =
+      openCandidates.find((candidate) => !getExpiryReason(candidate, now)) ?? null;
+
+    if (openSession) {
+      const { token: resumedToken, tokenHash } = createSessionCredentials();
+      const updates: Prisma.ChatSessionUpdateInput = {
+        sessionTokenHash: tokenHash,
+        lastActivityAt: now,
+      };
+      if (identity.name && identity.name !== openSession.customerName) updates.customerName = identity.name;
+      if (identity.email && identity.email !== openSession.customerEmail) updates.customerEmail = identity.email;
+      if (identity.phone && identity.phone !== openSession.customerPhone) updates.customerPhone = identity.phone;
+      if (visitorId && !openSession.visitorId) updates.visitorId = visitorId;
+
+      const resumed = await prisma.chatSession.update({
+        where: { id: openSession.id },
+        data: updates,
+        include: sessionInclude,
+      });
+
+      return {
+        ok: true,
+        session: resumed,
+        newToken: resumedToken,
+        started: false,
+        previous: null,
+        verificationRequired: verificationPromptForSession(resumed),
+      };
+    }
   }
 
   const newSessionLimit = await consumeRateLimit(

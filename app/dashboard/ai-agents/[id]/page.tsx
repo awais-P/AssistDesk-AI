@@ -60,6 +60,37 @@ async function AsyncAgentDetailContent({
     notFound();
   }
 
+  const [teamMembers, workspaceSources] = await Promise.all([
+    prisma.user.findMany({
+      where: { workspaceId, isActive: true },
+      orderBy: [{ fullName: "asc" }],
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        username: true,
+        role: true,
+      },
+    }),
+    prisma.knowledgeSource.findMany({
+      where: { workspaceId },
+      orderBy: [{ createdAt: "desc" }],
+      select: {
+        id: true,
+        title: true,
+        type: true,
+        status: true,
+        agentId: true,
+        agent: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    }),
+  ]);
+
   const [automations, usage] = await Promise.all([
     ensureAgentAutomationDefaults(workspaceId, agent.id),
     // Every AI generation (Playground, widget, channels, tickets) is logged with its model.
@@ -106,6 +137,8 @@ async function AsyncAgentDetailContent({
         replies: usage._count._all,
         tokens: usage._sum.tokens ?? 0,
       }}
+      teamMembers={teamMembers}
+      workspaceSources={workspaceSources}
       initialSources={agent.knowledgeSources.map((source) => ({
         id: source.id,
         title: source.title,

@@ -2532,10 +2532,10 @@ export function ChatsWorkspace({
         <section
           className={`${
             showThreadOnMobile ? "flex" : "hidden"
-          } min-h-0 justify-center bg-black px-4 lg:flex lg:px-6`}
+          } min-h-0 overflow-hidden justify-center bg-black px-4 lg:flex lg:px-6`}
         >
           {selectedSession ? (
-            <div className="flex h-full w-full max-w-4xl flex-col py-4 lg:py-6">
+            <div className="flex h-full min-h-0 w-full max-w-4xl flex-col py-4 lg:py-6">
               <div className="shrink-0 border-b border-white/10 pb-4">
                 <div className="mb-3 flex items-center justify-between gap-3 lg:hidden">
                   <button
@@ -2701,7 +2701,7 @@ export function ChatsWorkspace({
                 return (
                   <section
                     aria-label="Escalation"
-                    className={`mx-4 mt-3 rounded-xl border px-4 py-3 text-sm ${
+                    className={`mx-4 mt-3 max-h-44 shrink-0 overflow-y-auto rounded-xl border px-4 py-3 text-sm ${
                       escalation.slaBreached ? "border-red-500/40 bg-red-500/10" : "border-amber-500/30 bg-amber-500/[0.07]"
                     }`}
                   >

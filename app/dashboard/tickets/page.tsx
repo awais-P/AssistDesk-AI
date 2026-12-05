@@ -6,7 +6,9 @@ import {
   TicketPriority,
   TicketSource,
   TicketStatus,
+  TicketType,
 } from "@/app/generated/prisma/enums";
+import { loadWorkspaceSalesTicketConfig } from "@/src/lib/sales-ticket-settings";
 import {
   TicketsClient,
   type TicketFilters,
@@ -25,6 +27,7 @@ const sortValues = new Set<string>(["newest", "oldest", "updated", "priority"]);
 const statusValues = new Set<string>(Object.values(TicketStatus));
 const priorityValues = new Set<string>(Object.values(TicketPriority));
 const sourceValues = new Set<string>(Object.values(TicketSource));
+const typeValues = new Set<string>(Object.values(TicketType));
 
 const orderBy: Record<TicketSort, Prisma.TicketOrderByWithRelationInput[]> = {
   newest: [{ createdAt: "desc" }, { ticketNumber: "desc" }],
@@ -75,9 +78,11 @@ async function AsyncTicketsContent({
   const status = firstParam(params.status);
   const priority = firstParam(params.priority);
   const source = firstParam(params.source);
+  const type = firstParam(params.type);
 
   const filters: TicketFilters = {
     q: firstParam(params.q).slice(0, 200),
+    type: typeValues.has(type) ? type : "",
     status: statusValues.has(status) ? status : "",
     priority: priorityValues.has(priority) ? priority : "",
     source: sourceValues.has(source) ? source : "",
@@ -98,8 +103,13 @@ async function AsyncTicketsContent({
       { previewText: { contains: filters.q, mode: "insensitive" } },
       { requesterName: { contains: filters.q, mode: "insensitive" } },
       { requesterEmail: { contains: filters.q, mode: "insensitive" } },
+      { requesterPhone: { contains: filters.q, mode: "insensitive" } },
       ...(ticketNumber !== null ? [{ ticketNumber }] : []),
     ];
+  }
+
+  if (filters.type) {
+    where.type = filters.type as TicketType;
   }
 
   if (filters.status) {
@@ -126,7 +136,7 @@ async function AsyncTicketsContent({
     where.ticketTags = { some: { tagId: filters.tag } };
   }
 
-  const [total, users, inboxes, tags, settings] = await Promise.all([
+  const [total, users, inboxes, tags, settings, salesConfig] = await Promise.all([
     prisma.ticket.count({ where }),
     prisma.user.findMany({
       where: { workspaceId, isActive: true },
@@ -147,6 +157,7 @@ async function AsyncTicketsContent({
       where: { workspaceId },
       select: { timezone: true },
     }),
+    loadWorkspaceSalesTicketConfig(workspaceId),
   ]);
 
   const page = Math.max(1, Number(firstParam(params.page)) || 1);
@@ -173,8 +184,12 @@ async function AsyncTicketsContent({
         previewText: ticket.previewText,
         requesterName: ticket.requesterName,
         requesterEmail: ticket.requesterEmail,
+        requesterPhone: ticket.requesterPhone,
+        contactId: ticket.contactId,
         source: ticket.source,
+        type: ticket.type,
         status: ticket.status,
+        customStatus: ticket.customStatus,
         priority: ticket.priority,
         createdAt: ticket.createdAt.toISOString(),
         inboxName: ticket.inbox?.name ?? "Unassigned",
@@ -183,6 +198,7 @@ async function AsyncTicketsContent({
         assigneeInitials: initialsOf(ticket.assignee?.fullName),
         tags: ticket.ticketTags.map((ticketTag) => ticketTag.tag.name),
       }))}
+      salesStatuses={salesConfig.statuses}
       total={total}
       page={page}
       pageSize={pageSize}

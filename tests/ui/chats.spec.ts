@@ -61,9 +61,9 @@ test.describe("Chats (FR-6) and live takeover (M5)", () => {
     await conversation.click();
     await expect(page.getByText("Online now", { exact: true })).toBeVisible();
 
-    // Reply with a file and an emoji.
+    // Reply with a file and an emoji (allow time for first dev compile of attachment and stream routes).
     await page.locator('input[type="file"]').setInputFiles({ name: "size-chart.png", mimeType: "image/png", buffer: PNG });
-    await expect(page.getByRole("list", { name: "Files to send" }).getByText("size-chart.png")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Files to send" }).getByText("size-chart.png")).toBeVisible({ timeout: 60_000 });
     const replyBox = page.getByRole("textbox", { name: /Reply to/ });
     await replyBox.fill("Here is the size chart ");
     await page.getByRole("button", { name: "Insert emoji" }).click();
@@ -74,8 +74,8 @@ test.describe("Chats (FR-6) and live takeover (M5)", () => {
     await expect(page.getByText("Here is the size chart 👍").last()).toBeVisible();
 
     // The visitor gets the reply with the picture in the widget.
-    await expect(widget.getByText("Here is the size chart 👍")).toBeVisible({ timeout: 30_000 });
-    await expect(widget.getByRole("img", { name: "size-chart.png" })).toBeVisible();
+    await expect(widget.getByText("Here is the size chart 👍")).toBeVisible({ timeout: 60_000 });
+    await expect(widget.getByRole("img", { name: "size-chart.png" })).toBeVisible({ timeout: 60_000 });
     await visitorContext.close();
   });
 });

@@ -1,4 +1,4 @@
-import { apiRoute, getTicketApi } from "@/src/lib/public-api";
+import { apiRoute, getTicketApi, updateTicketApi } from "@/src/lib/public-api";
 
 export const dynamic = "force-dynamic";
 
@@ -6,4 +6,10 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return apiRoute("tickets:read", (api) => getTicketApi(api, id))(request);
+}
+
+/** PATCH /api/v1/tickets/{id}: update ticket status/priority or append a reply. */
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
+  return apiRoute("tickets:write", (api, req) => updateTicketApi(api, id, req))(request);
 }

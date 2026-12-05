@@ -37,6 +37,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error: `Too many failed sign-in attempts. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`,
+        retryAfterSeconds: retryAfter,
       },
       { status: 429, headers: { "Retry-After": String(retryAfter) } },
     );
@@ -101,10 +102,13 @@ export async function POST(request: Request) {
     });
   }
 
-  const workspaceState = await getWorkspaceSetupState(user.workspaceId);
+  const isWorkspaceAdmin = user.role === "OWNER" || user.role === "ADMIN";
+  const workspaceState = isWorkspaceAdmin ? await getWorkspaceSetupState(user.workspaceId) : null;
   const redirectTo = user.mustChangePassword
     ? "/dashboard/profile?changePassword=1"
-    : getWorkspaceSetupRedirect(workspaceState);
+    : isWorkspaceAdmin
+      ? getWorkspaceSetupRedirect(workspaceState)
+      : "/dashboard";
   const session = await createSession(user.id);
   await recordAudit({
     workspaceId: user.workspaceId,

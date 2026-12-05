@@ -1,4 +1,4 @@
-import { requireRole } from "@/src/lib/rbac";
+import { requirePermission } from "@/src/lib/access";
 import { checkLimit, limitMessage } from "@/src/lib/billing";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
   }
 
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
   if (forbidden) {
     return forbidden;
   }

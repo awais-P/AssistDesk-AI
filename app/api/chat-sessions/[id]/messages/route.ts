@@ -4,6 +4,7 @@ import { deliverAgentMessageToChannel } from "@/src/lib/integrations/channel-out
 import { EscalationError, acceptEscalation, findOpenEscalation, openEscalation } from "@/src/lib/escalation";
 import { prisma } from "@/src/lib/prisma";
 import { appendSessionMessage } from "@/src/lib/session-lifecycle";
+import { publishConversationEvent } from "@/src/lib/realtime";
 import { parseWidgetAttachments } from "@/src/lib/widget-conversation";
 
 type ChatSessionMessagesRouteContext = {
@@ -94,6 +95,17 @@ export async function POST(request: Request, context: ChatSessionMessagesRouteCo
     content,
     attachments: attachments.length > 0 ? attachments : undefined,
     authorName: session.user.fullName,
+  });
+
+  await prisma.chatSession.update({
+    where: { id: chatSession.id },
+    data: { teamReadAt: new Date() },
+    select: { id: true },
+  });
+  publishConversationEvent({
+    workspaceId: chatSession.workspaceId,
+    sessionId: chatSession.id,
+    type: "session",
   });
 
   const delivery = await deliverAgentMessageToChannel(chatSession.id, content, attachments);

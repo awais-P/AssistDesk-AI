@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AssistDesk AI — Architecture &amp; Code Flow Explorer</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+    <link rel="stylesheet" href="./styles/layout.css" />
+    <link rel="stylesheet" href="./styles/components.css" />
+    <link rel="stylesheet" href="./styles/diagrams.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <aside id="sidebar" class="sidebar" aria-label="Primary navigation"></aside>
+      <div class="main-column">
+        <header id="topbar" class="topbar"></header>
+        <main id="workspace" class="workspace" tabindex="-1"></main>
+      </div>
+      <noscript>
+        <div style="padding: 2rem; font-family: system-ui, sans-serif;">
+          AssistDesk Architecture Explorer requires JavaScript modules. Run
+          <code>node architecture-explorer/server.mjs</code> and open <code>http://127.0.0.1:4100</code>.
+        </div>
+      </noscript>
+    </div>
+
+    <script type="module" src="./components/main.js"></script>
+  </body>
+</html>

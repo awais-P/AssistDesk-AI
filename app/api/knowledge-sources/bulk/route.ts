@@ -52,7 +52,7 @@ export async function POST(request: Request) {
 
   const sources = await prisma.knowledgeSource.findMany({
     where: { id: { in: ids }, workspaceId: session.user.workspaceId, status: { not: "DELETED" } },
-    select: { id: true, title: true, workspaceId: true, storagePath: true, chunkCount: true, vectorStore: true },
+    select: { id: true, title: true, workspaceId: true, storagePath: true, storageUrl: true, chunkCount: true, vectorStore: true },
   });
   const skipped = ids.length - sources.length;
 
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
   for (const source of sources) {
     try {
       await purgeKnowledgeSourceVectors(source);
-      await deleteStoredKnowledgeFile(source.storagePath);
+      await deleteStoredKnowledgeFile(source.storagePath, source.storageUrl);
       await prisma.knowledgeSource.delete({ where: { id: source.id } });
     } catch (error) {
       console.error(`[knowledge] Bulk delete of ${source.id} failed:`, error);

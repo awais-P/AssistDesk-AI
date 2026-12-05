@@ -40,6 +40,8 @@ export async function handleChannelInbound({
   customerName,
   customerPhone,
   text,
+  attachments,
+  extraSystemPrompt,
   deliver,
 }: {
   integration: InboundIntegration;
@@ -50,6 +52,8 @@ export async function handleChannelInbound({
   customerName: string | null;
   customerPhone?: string | null;
   text: string;
+  attachments?: Array<{ url: string; name: string; mimeType: string; size: number }>;
+  extraSystemPrompt?: string | null;
   deliver: (reply: string) => Promise<void>;
 }) {
   // Provider retries: skip before touching sessions if we already stored this message.
@@ -114,6 +118,7 @@ export async function handleChannelInbound({
       workspaceId: integration.workspaceId,
       sender: "USER",
       content: text.slice(0, 4000),
+      attachments: attachments && attachments.length > 0 ? attachments : undefined,
       authorName: customerName,
       externalId: externalMessageId,
     });
@@ -199,6 +204,7 @@ export async function handleChannelInbound({
     workspaceId: integration.workspaceId,
     agent,
     channel,
+    extraSystemPrompt,
     logAction: `${channel}_REPLY`,
     logSummary: `${channel === "SLACK" ? "Slack" : "WhatsApp"} reply generated via ${integration.name}.`,
   });

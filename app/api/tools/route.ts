@@ -1,7 +1,9 @@
+import { can } from "@/src/lib/permissions";
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole, requireRole } from "@/src/lib/rbac";
+import { loadSalesTicketToolParameters } from "@/src/lib/sales-ticket-settings";
 import { HTTP_METHODS } from "@/src/lib/tools/http-tool";
 import { ensureBuiltInTools } from "@/src/lib/tools/registry";
 import {
@@ -24,7 +26,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
 
   if (forbidden) {
     return forbidden;
@@ -33,7 +35,7 @@ export async function GET() {
   const workspaceId = session.user.workspaceId;
   await ensureBuiltInTools(workspaceId);
 
-  const [tools, stats, agents] = await Promise.all([
+  const [tools, stats, agents, salesParameters] = await Promise.all([
     prisma.agentTool.findMany({
       where: { workspaceId },
       include: { bindings: { select: { agentId: true } } },
@@ -41,14 +43,21 @@ export async function GET() {
     }),
     toolStats(workspaceId),
     prisma.aIAgent.findMany({ where: { workspaceId }, select: { id: true, name: true, toolsEnabled: true }, orderBy: { createdAt: "asc" } }),
+    loadSalesTicketToolParameters(workspaceId),
   ]);
 
   return NextResponse.json({
-    tools: sortTools(tools).map((tool) => serializeTool(tool, stats.get(tool.id))),
+    tools: sortTools(tools).map((tool) =>
+      serializeTool(
+        tool,
+        stats.get(tool.id),
+        tool.builtInKey === "create_sales_ticket" ? salesParameters : undefined,
+      ),
+    ),
     agents,
     templates: httpToolTemplates(),
     methods: HTTP_METHODS,
-    canManageHttp: hasRole(session.user.role, "ADMIN"),
+    canManageHttp: can(session.user, "integrations.manage"),
     limits: { customTools: MAX_CUSTOM_TOOLS },
   });
 }
@@ -61,7 +70,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;

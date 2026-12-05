@@ -664,8 +664,13 @@ export function ContactDetailWorkspace({
                         {ticket.subject}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
+                        {ticket.type === "SALES" ? (
+                          <span className="inline-flex rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
+                            Sales
+                          </span>
+                        ) : null}
                         <span className={ticketStatusBadgeClass(ticket.status)}>
-                          {formatTicketLabel(ticket.status)}
+                          {ticket.customStatus || formatTicketLabel(ticket.status)}
                         </span>
                         <span className={priorityBadgeClass(ticket.priority)}>
                           {formatTicketLabel(ticket.priority)}

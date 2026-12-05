@@ -111,3 +111,29 @@ export function changedFields(before: Record<string, unknown>, after: Record<str
   }
   return changes;
 }
+
+/** Deletes audit entries older than each workspace's configured `auditRetentionDays` (M11). */
+export async function purgeExpiredAuditLogs({ now = new Date(), maxWorkspaces = 50 } = {}) {
+  const settings = await prisma.workspaceSetting.findMany({
+    where: { auditRetentionDays: { not: null } },
+    select: { workspaceId: true, auditRetentionDays: true },
+    take: maxWorkspaces,
+  });
+
+  let deleted = 0;
+
+  for (const setting of settings) {
+    const days = setting.auditRetentionDays;
+    if (!days || days < 1) {
+      continue;
+    }
+
+    const cutoff = new Date(now.getTime() - days * 86_400_000);
+    const result = await prisma.auditLog.deleteMany({
+      where: { workspaceId: setting.workspaceId, createdAt: { lt: cutoff } },
+    });
+    deleted += result.count;
+  }
+
+  return deleted;
+}

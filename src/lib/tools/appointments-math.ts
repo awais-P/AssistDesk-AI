@@ -38,6 +38,65 @@ export function clampSlotMinutes(value: unknown) {
   return [15, 20, 30, 45, 60, 90, 120].includes(minutes) ? minutes : 30;
 }
 
+export const REMINDER_MINUTES_OPTIONS = [0, 15, 30, 60, 120, 1440] as const;
+
+export function clampReminderMinutes(value: unknown) {
+  const minutes = Number(value);
+  return Number.isInteger(minutes) && minutes >= 0 && minutes <= 1440 ? minutes : 60;
+}
+
+function formatIcsDate(date: Date) {
+  return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function escapeIcsText(value: string) {
+  return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+}
+
+/** Generates a standard RFC 5545 `.ics` calendar event for Google/Outlook/Apple Calendar. */
+export function buildAppointmentIcs({
+  id,
+  workspaceName,
+  name,
+  email,
+  topic,
+  startsAt,
+  durationMinutes,
+  supportEmail,
+}: {
+  id: string;
+  workspaceName: string;
+  name: string;
+  email?: string | null;
+  topic?: string | null;
+  startsAt: Date;
+  durationMinutes: number;
+  supportEmail?: string | null;
+}) {
+  const endsAt = new Date(startsAt.getTime() + durationMinutes * 60_000);
+  const summary = topic ? `${workspaceName}: ${topic}` : `Appointment with ${workspaceName}`;
+  const description = `Booked for ${name}${email ? ` (${email})` : ""}${topic ? ` — ${topic}` : ""}`;
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//AssistDesk AI//Appointments//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${id}@assistdesk.ai`,
+    `DTSTAMP:${formatIcsDate(new Date())}`,
+    `DTSTART:${formatIcsDate(startsAt)}`,
+    `DTEND:${formatIcsDate(endsAt)}`,
+    `SUMMARY:${escapeIcsText(summary)}`,
+    `DESCRIPTION:${escapeIcsText(description)}`,
+    ...(supportEmail ? [`ORGANIZER;CN="${escapeIcsText(workspaceName)}":MAILTO:${supportEmail}`] : []),
+    "STATUS:CONFIRMED",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  return `${lines.join("\r\n")}\r\n`;
+}
+
 /** Calendar parts of an instant in a time zone. */
 function localParts(date: Date, timeZone: string) {
   const parts = Object.fromEntries(

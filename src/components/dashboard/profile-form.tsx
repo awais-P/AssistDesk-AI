@@ -9,6 +9,7 @@ type ProfileFormProps = {
   fullName: string;
   email: string;
   username: string;
+  avatarUrl: string | null;
   role: string;
   roleDescription: string;
   workspaceName: string;
@@ -231,6 +232,7 @@ export function ProfileForm({
   fullName,
   email,
   username,
+  avatarUrl,
   role,
   roleDescription,
   workspaceName,
@@ -238,11 +240,81 @@ export function ProfileForm({
   focusPasswordCard,
 }: ProfileFormProps) {
   const router = useRouter();
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [nameValue, setNameValue] = useState(fullName);
   const [emailValue, setEmailValue] = useState(email);
+  const [avatarValue, setAvatarValue] = useState<string | null>(avatarUrl);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+
+  const initials = (nameValue.trim() || fullName || "U")
+    .split(/\s+/)
+    .map((part) => part[0] ?? "")
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  async function handleAvatarUpload(file: File | undefined) {
+    if (!file || avatarBusy) {
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+    setAvatarBusy(true);
+
+    try {
+      const formData = new FormData();
+      formData.set("file", file);
+      const response = await fetch("/api/profile/avatar", { method: "POST", body: formData });
+      const data = (await response.json().catch(() => ({}))) as { avatarUrl?: string | null; error?: string };
+
+      if (!response.ok || !data.avatarUrl) {
+        setError(data.error ?? "Unable to upload avatar right now.");
+        return;
+      }
+
+      setAvatarValue(data.avatarUrl);
+      setSuccess("Profile photo updated.");
+      router.refresh();
+    } catch {
+      setError("Couldn't reach the server while uploading your photo.");
+    } finally {
+      setAvatarBusy(false);
+      if (avatarInputRef.current) {
+        avatarInputRef.current.value = "";
+      }
+    }
+  }
+
+  async function handleAvatarRemove() {
+    if (!avatarValue || avatarBusy) {
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+    setAvatarBusy(true);
+
+    try {
+      const response = await fetch("/api/profile/avatar", { method: "DELETE" });
+
+      if (!response.ok) {
+        setError("Unable to remove your photo right now.");
+        return;
+      }
+
+      setAvatarValue(null);
+      setSuccess("Profile photo removed.");
+      router.refresh();
+    } catch {
+      setError("Couldn't reach the server while removing your photo.");
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
 
   const nameError = nameValue.trim() ? null : "Full name is required.";
   const emailError = getEmailError(emailValue);
@@ -317,6 +389,52 @@ export function ProfileForm({
         <div className="space-y-6">
           <section className="rounded-[20px] border border-white/10 bg-[#0a0a0a] p-6">
             <h2 className="text-sm font-semibold text-slate-400">Account Details</h2>
+
+            <div className="mt-5 flex flex-wrap items-center gap-4 rounded-2xl border border-white/10 bg-[#111111] p-4">
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-[#1a1a1a] text-base font-semibold text-white">
+                {avatarValue ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={avatarValue} alt={nameValue || fullName} className="h-full w-full object-cover" />
+                ) : (
+                  initials
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-white">Profile Photo</p>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  PNG, JPG, GIF, or WebP up to 2 MB.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={avatarInputRef}
+                  id="profile-avatar-input"
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  aria-label="Upload profile photo"
+                  className="hidden"
+                  onChange={(event) => void handleAvatarUpload(event.target.files?.[0])}
+                />
+                <button
+                  type="button"
+                  disabled={avatarBusy}
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs font-semibold text-white transition hover:border-white/30 hover:bg-[#1a1a1a] disabled:opacity-60"
+                >
+                  {avatarBusy ? "Uploading..." : avatarValue ? "Change photo" : "Upload photo"}
+                </button>
+                {avatarValue ? (
+                  <button
+                    type="button"
+                    disabled={avatarBusy}
+                    onClick={() => void handleAvatarRemove()}
+                    className="rounded-xl border border-white/10 bg-black px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:border-red-500/40 hover:text-red-200 disabled:opacity-60"
+                  >
+                    Remove
+                  </button>
+                ) : null}
+              </div>
+            </div>
 
             <form className="mt-5 space-y-4" onSubmit={handleSubmit} noValidate>
               <div>

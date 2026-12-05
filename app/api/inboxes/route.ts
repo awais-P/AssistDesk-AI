@@ -1,5 +1,5 @@
+import { requirePermission } from "@/src/lib/access";
 import { Prisma } from "@/app/generated/prisma/client";
-import { requireRole } from "@/src/lib/rbac";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { verifySmtpSettings } from "@/src/lib/mailer";
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
   }
 
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
 
   if (forbidden) {

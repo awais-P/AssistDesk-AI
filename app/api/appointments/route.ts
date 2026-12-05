@@ -1,9 +1,9 @@
+import { can } from "@/src/lib/permissions";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentSession } from "@/src/lib/auth";
 import { normalizeEmail, normalizePhone } from "@/src/lib/identity";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole } from "@/src/lib/rbac";
 import { bookAppointment, findFreeSlots, loadAppointmentSettings } from "@/src/lib/tools/appointments";
 import { formatSlot } from "@/src/lib/tools/appointments-math";
 
@@ -93,7 +93,7 @@ export async function GET(request: Request) {
     upcomingCount,
     settings,
     nextFreeSlots: availability.slots,
-    canEditSettings: hasRole(session.user.role, "ADMIN"),
+    canEditSettings: can(session.user, "integrations.manage"),
   });
 }
 

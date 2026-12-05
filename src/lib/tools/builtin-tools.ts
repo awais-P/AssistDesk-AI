@@ -1,4 +1,5 @@
 import { Prisma } from "@/app/generated/prisma/client";
+import { resolveContact, type ChannelKind } from "../contacts";
 import { normalizeEmail, normalizePhone } from "../identity";
 import { retrieveKnowledgeMatches } from "../knowledge-runtime";
 import { captureLead } from "../leads";
@@ -8,6 +9,12 @@ import { createNotification } from "../notifications";
 import { createOrderInvoice, INVOICE_LINK_DAYS } from "../order-invoices";
 import { prisma } from "../prisma";
 import { requestRefund } from "../refunds";
+import { loadWorkspaceSalesTicketConfig } from "../sales-ticket-settings";
+import {
+  DEFAULT_SALES_TICKET_FIELDS,
+  buildSalesTicketCustomFieldValues,
+  buildSalesTicketParameters,
+} from "../sales-tickets";
 import { findCustomerOrder } from "../store-orders";
 import { recordSessionEvent } from "../session-lifecycle";
 import { maskEmail, maskPhone } from "../session-memory";
@@ -678,10 +685,208 @@ const getInvoiceTool: BuiltInDefinition = {
   },
 };
 
+const createSalesTicket: BuiltInDefinition = {
+  key: "create_sales_ticket",
+  name: "Create sales ticket",
+  description:
+    "Create a sales ticket when a customer wants to buy a product, place an order, or request a commercial quote. Collect their name, email and/or phone number, the product/service, quantity/budget, and any configured custom fields first, then confirm before saving.",
+  parameters: buildSalesTicketParameters(DEFAULT_SALES_TICKET_FIELDS),
+  requiresConfirmation: true,
+  effect: "WRITE",
+  summarize: (values, ctx) => {
+    const product = String(values.product ?? "Purchase inquiry").slice(0, 80);
+    const qty = values.quantity !== undefined && values.quantity !== "" ? `${values.quantity}x ` : "";
+    const email = contactEmail(values.customer_email, ctx);
+    const phone = contactPhone(values.customer_phone, ctx);
+    const contact = [str(values.customer_name) ?? ctx.customer.name, email, phone].filter(Boolean).join(" · ");
+    return `Create sales ticket for "${qty}${product}"${contact ? ` (${contact})` : ""}`;
+  },
+  async execute(values, ctx) {
+    const product = String(values.product ?? "").trim().slice(0, 160);
+    const customerName = (str(values.customer_name) ?? ctx.customer.name ?? "").trim().slice(0, 120);
+    const email = contactEmail(values.customer_email, ctx);
+    const phone = contactPhone(values.customer_phone, ctx);
+    const quantity = values.quantity !== undefined && values.quantity !== "" ? Number(values.quantity) : null;
+    const estimatedValue = str(values.estimated_value)?.slice(0, 80) ?? null;
+    const notes = str(values.notes)?.slice(0, 2000) ?? null;
+    const priority = (values.priority as "LOW" | "MEDIUM" | "HIGH" | "URGENT" | undefined) ?? "MEDIUM";
+
+    if (!product || !customerName) {
+      throw new ToolError("Ask the customer for their name and what they want to buy before creating a sales ticket.");
+    }
+
+    if (!email && !phone) {
+      throw new ToolError("Ask the customer for their email address or phone number before creating a sales ticket.");
+    }
+
+    if (ctx.dryRun) {
+      return {
+        simulated: true,
+        note: "Test mode: no sales ticket was created.",
+        reference: "AD-SALES-TEST",
+        type: "SALES",
+        customerName,
+        email,
+        phone,
+        product,
+        priority,
+      };
+    }
+
+    const salesConfig = await loadWorkspaceSalesTicketConfig(ctx.workspaceId);
+    const defaultStatus = salesConfig.statuses[0];
+    const customFieldValues = buildSalesTicketCustomFieldValues(values, salesConfig.fields);
+    const channel: ChannelKind = ctx.channel === "PLAYGROUND" ? "WEB_WIDGET" : (ctx.channel as ChannelKind);
+
+    const resolvedContact = await resolveContact(
+      ctx.workspaceId,
+      { name: customerName, email, phone },
+      channel,
+    );
+    const contactId = resolvedContact?.id ?? ctx.contactId ?? null;
+
+    if (ctx.sessionId) {
+      await prisma.chatSession.updateMany({
+        where: { id: ctx.sessionId, workspaceId: ctx.workspaceId },
+        data: {
+          ...(contactId ? { contactId } : {}),
+          customerName,
+          ...(email ? { customerEmail: email } : {}),
+          ...(phone ? { customerPhone: phone } : {}),
+        },
+      });
+    }
+
+    const inbox = await prisma.inbox.findFirst({
+      where: { workspaceId: ctx.workspaceId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, ticketPrefix: true },
+    });
+    const source = ctx.channel === "WHATSAPP" ? "WHATSAPP" : ctx.channel === "SLACK" ? "SLACK" : ctx.channel === "EMAIL" ? "EMAIL" : "WEB";
+    const qtyLabel = quantity && Number.isFinite(quantity) && quantity > 0 ? ` (x${quantity})` : "";
+    const subject = `Sales: ${product}${qtyLabel}`.slice(0, 200);
+    const summaryLines = [
+      `Customer: ${customerName}`,
+      email ? `Email: ${email}` : null,
+      phone ? `Phone: ${phone}` : null,
+      ...customFieldValues.map((item) => `${item.label}: ${item.value}`),
+      notes ? `Notes: ${notes}` : null,
+      ctx.sessionId ? "(Created by the AI assistant from a sales conversation.)" : null,
+    ].filter(Boolean);
+    const description = summaryLines.join("\n").slice(0, 4000);
+
+    for (let attempt = 1; ; attempt += 1) {
+      const last = await prisma.ticket.findFirst({
+        where: { workspaceId: ctx.workspaceId },
+        orderBy: { ticketNumber: "desc" },
+        select: { ticketNumber: true },
+      });
+
+      try {
+        const ticket = await prisma.ticket.create({
+          data: {
+            workspaceId: ctx.workspaceId,
+            inboxId: inbox?.id ?? null,
+            ticketNumber: (last?.ticketNumber ?? 458102) + 1,
+            subject,
+            previewText: description.slice(0, 300),
+            requesterName: customerName,
+            requesterEmail: email,
+            requesterPhone: phone,
+            contactId,
+            source,
+            type: "SALES",
+            status: defaultStatus?.ticketStatus ?? "OPEN",
+            customStatus: defaultStatus?.label ?? "New Inquiry",
+            customFields: customFieldValues as unknown as Prisma.InputJsonValue,
+            priority,
+            messages: {
+              create: {
+                workspaceId: ctx.workspaceId,
+                sender: "USER",
+                content: description,
+                authorName: customerName,
+              },
+            },
+          },
+          select: { id: true, ticketNumber: true },
+        });
+        const reference = ticketReference(inbox?.ticketPrefix, ticket.ticketNumber);
+
+        const salesTag = await prisma.tag.upsert({
+          where: { workspaceId_name: { workspaceId: ctx.workspaceId, name: "sales" } },
+          update: {},
+          create: { workspaceId: ctx.workspaceId, name: "sales", color: "#10b981" },
+          select: { id: true },
+        });
+        await prisma.ticketTag.upsert({
+          where: { ticketId_tagId: { ticketId: ticket.id, tagId: salesTag.id } },
+          update: {},
+          create: { ticketId: ticket.id, tagId: salesTag.id },
+        });
+
+        await captureLead({
+          workspaceId: ctx.workspaceId,
+          channel,
+          source: "AI_TOOL",
+          values: {
+            name: customerName,
+            email,
+            phone,
+            company: null,
+            fields: customFieldValues,
+          },
+          sessionId: ctx.sessionId,
+          contactId,
+          intentHint: `${product}${qtyLabel}${estimatedValue ? ` — ${estimatedValue}` : ""}`.slice(0, 120),
+          actorName: "AI assistant",
+        }).catch((error) => console.warn("[sales-ticket] lead capture failed:", error));
+
+        await createNotification({
+          workspaceId: ctx.workspaceId,
+          type: "NEW_TICKET",
+          title: `AI opened sales ticket ${reference}: ${subject}`,
+          body: [customerName, email, phone].filter(Boolean).join(" · "),
+          link: `/dashboard/tickets/${ticket.id}`,
+        });
+
+        if (ctx.sessionId) {
+          await recordSessionEvent({
+            workspaceId: ctx.workspaceId,
+            sessionId: ctx.sessionId,
+            contactId,
+            type: "TICKET_CREATED",
+            detail: `AI opened sales ticket ${reference} (${defaultStatus?.label ?? "New Inquiry"}).`,
+            metadata: { ticketId: ticket.id, ticketType: "SALES" },
+          });
+        }
+
+        return {
+          created: true,
+          ticketId: ticket.id,
+          reference,
+          type: "SALES",
+          status: defaultStatus?.label ?? "New Inquiry",
+          priority,
+          contactId,
+          followUp: email
+            ? "The sales team will follow up by email and phone."
+            : "The sales team will follow up shortly.",
+        };
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") || attempt >= MAX_TICKET_ATTEMPTS) {
+          throw error;
+        }
+      }
+    }
+  },
+};
+
 export const BUILT_IN_TOOLS: BuiltInDefinition[] = [
   getCustomerInfo,
   lookupTicketStatus,
   createTicket,
+  createSalesTicket,
   captureLeadTool,
   escalateToHuman,
   checkAvailability,

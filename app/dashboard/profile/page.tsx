@@ -28,6 +28,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         fullName: true,
         email: true,
         username: true,
+        avatarUrl: true,
         role: true,
         mustChangePassword: true,
         workspace: {
@@ -48,6 +49,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       fullName={user.fullName}
       email={user.email}
       username={user.username}
+      avatarUrl={user.avatarUrl}
       role={user.role}
       roleDescription={roleDescriptions[user.role as WorkspaceRole] ?? ""}
       workspaceName={user.workspace.name}

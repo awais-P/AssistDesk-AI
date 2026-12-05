@@ -1,8 +1,8 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { auditUser } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 
 /** Module 2 FE-1: how many days after the order the AI may still request a refund. */
 export async function PUT(request: Request) {
@@ -12,7 +12,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;

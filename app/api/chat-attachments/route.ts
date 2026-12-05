@@ -44,7 +44,7 @@ export async function POST(request: Request) {
       {
         error:
           error instanceof Error
-            ? `${error.message} You can attach images, PDF, TXT or DOCX files up to 5 MB.`
+            ? `${error.message} You can attach images, PDF, TXT, DOCX, or audio files up to 5 MB.`
             : "Unable to upload this file.",
       },
       { status: 400 },

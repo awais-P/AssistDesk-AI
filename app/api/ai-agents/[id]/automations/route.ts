@@ -1,4 +1,4 @@
-import { requireRole } from "@/src/lib/rbac";
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { ensureAgentAutomationDefaults } from "@/src/lib/agent-automations";
 import { getCurrentSession } from "@/src/lib/auth";
@@ -64,7 +64,7 @@ export async function POST(
   }
 
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
 
 
   if (forbidden) {
@@ -135,6 +135,42 @@ export async function POST(
     );
   }
 
+  let resolvedSummary: string | null =
+    typeof body.summary === "string"
+      ? body.summary.trim() || null
+      : automation.summary;
+
+  if (
+    automation.key === "assign-to" &&
+    typeof body.summary === "string" &&
+    resolvedSummary
+  ) {
+    const assignee = await prisma.user.findFirst({
+      where: {
+        workspaceId: session.user.workspaceId,
+        isActive: true,
+        OR: [
+          { id: resolvedSummary },
+          { email: { equals: resolvedSummary, mode: "insensitive" } },
+          { username: { equals: resolvedSummary, mode: "insensitive" } },
+          { fullName: { equals: resolvedSummary, mode: "insensitive" } },
+        ],
+      },
+      select: { email: true },
+    });
+
+    if (!assignee) {
+      return NextResponse.json(
+        {
+          error: `No active team member matches "${resolvedSummary}". Choose an active member from your workspace team.`,
+        },
+        { status: 400 },
+      );
+    }
+
+    resolvedSummary = assignee.email;
+  }
+
   const updatedAutomation = await prisma.agentAutomation.update({
     where: {
       id: automation.id,
@@ -144,10 +180,7 @@ export async function POST(
         typeof body.isEnabled === "boolean"
           ? body.isEnabled
           : automation.isEnabled,
-      summary:
-        typeof body.summary === "string"
-          ? body.summary.trim() || null
-          : automation.summary,
+      summary: resolvedSummary,
     },
   });
 

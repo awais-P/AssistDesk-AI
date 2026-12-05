@@ -7,8 +7,9 @@ import { useEffect, useState } from "react";
  * round-robin). Part of the Escalation settings page.
  */
 
-type Routing = "QUEUE" | "ROUND_ROBIN";
-type Member = { id: string; fullName: string; role: string; online: boolean };
+type Routing = "QUEUE" | "ROUND_ROBIN" | "SKILL_BASED";
+type SkillRule = { skill: string; keywords: string[] };
+type Member = { id: string; fullName: string; role: string; skills?: string[]; online: boolean };
 type AlertSettings = {
   notifyEmails: string[];
   slackWebhookUrl: string | null;
@@ -17,6 +18,7 @@ type AlertSettings = {
   routing: Routing;
   routingUserIds: string[];
   onlineOnly: boolean;
+  skillRules?: SkillRule[];
   emailConfigured: boolean;
 };
 type Loaded = { settings: AlertSettings; members: Member[] };
@@ -35,6 +37,7 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
   const [routing, setRouting] = useState<Routing>("QUEUE");
   const [members, setMembers] = useState<string[]>([]);
   const [onlineOnly, setOnlineOnly] = useState(true);
+  const [skillRules, setSkillRules] = useState<SkillRule[]>([]);
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -48,6 +51,7 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
     setRouting(data.settings.routing);
     setMembers(data.settings.routingUserIds);
     setOnlineOnly(data.settings.onlineOnly);
+    setSkillRules(data.settings.skillRules ?? []);
   }
 
   useEffect(() => {
@@ -76,6 +80,7 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
       routing,
       routingUserIds: members,
       onlineOnly,
+      ...(routing === "SKILL_BASED" ? { skillRules } : {}),
     };
     if (removeSlack) payload.slackWebhookUrl = null;
     else if (slackUrl.trim()) payload.slackWebhookUrl = slackUrl.trim();
@@ -91,7 +96,9 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
       setNotice(
         routing === "ROUND_ROBIN"
           ? "Saved. New escalations are now assigned in turn and the team is alerted."
-          : "Saved. New escalations wait in the shared queue and the team is alerted.",
+          : routing === "SKILL_BASED"
+            ? "Saved. New escalations are matched to team skills first, with round-robin fallback."
+            : "Saved. New escalations wait in the shared queue and the team is alerted.",
       );
     } finally {
       setBusy(null);
@@ -224,6 +231,7 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
           [
             ["QUEUE", "Shared queue", "Everyone sees it and the first person to accept takes it."],
             ["ROUND_ROBIN", "Round-robin", "Each new escalation is assigned to the next person in turn, who is emailed. Anyone can still accept it, and the response time still applies."],
+            ["SKILL_BASED", "Skill-based routing", "Matches escalation topics (e.g. billing, refunds, technical) to specialists with those skill tags, rotating among matches or falling back to all handlers."],
           ] as const
         ).map(([value, label, help]) => (
           <label key={value} className="flex cursor-pointer items-start gap-3">
@@ -235,8 +243,74 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
           </label>
         ))}
 
-        {routing === "ROUND_ROBIN" ? (
+        {routing === "ROUND_ROBIN" || routing === "SKILL_BASED" ? (
           <div className="space-y-4 border-t border-white/10 pt-4">
+            {routing === "SKILL_BASED" ? (
+              <div className="space-y-3 rounded-xl border border-white/10 bg-black/50 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-white">Skill topic rules</p>
+                    <p className="text-xs text-slate-400">Map keywords to skill tags (tag members on the Users page).</p>
+                  </div>
+                  {canManage ? (
+                    <button
+                      type="button"
+                      onClick={() => setSkillRules((cur) => [...cur, { skill: "", keywords: [] }])}
+                      className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-white/35"
+                    >
+                      Add skill rule
+                    </button>
+                  ) : null}
+                </div>
+                <div className="space-y-2">
+                  {skillRules.map((rule, idx) => (
+                    <div key={idx} className="grid gap-2 sm:grid-cols-[160px_1fr_auto]">
+                      <input
+                        type="text"
+                        value={rule.skill}
+                        placeholder="skill (e.g. billing)"
+                        onChange={(event) =>
+                          setSkillRules((cur) =>
+                            cur.map((r, i) => (i === idx ? { ...r, skill: event.target.value } : r)),
+                          )
+                        }
+                        className={inputClass}
+                      />
+                      <input
+                        type="text"
+                        value={rule.keywords.join(", ")}
+                        placeholder="comma-separated keywords (invoice, charge, payment)"
+                        onChange={(event) =>
+                          setSkillRules((cur) =>
+                            cur.map((r, i) =>
+                              i === idx
+                                ? {
+                                    ...r,
+                                    keywords: event.target.value
+                                      .split(",")
+                                      .map((k) => k.trim())
+                                      .filter(Boolean),
+                                  }
+                                : r,
+                            ),
+                          )
+                        }
+                        className={inputClass}
+                      />
+                      {canManage ? (
+                        <button
+                          type="button"
+                          onClick={() => setSkillRules((cur) => cur.filter((_, i) => i !== idx))}
+                          className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-400 hover:text-red-300"
+                        >
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div>
               <p className="text-sm font-semibold text-white">People in the rotation</p>
               <p className="text-sm text-slate-400">Leave all unticked to include everyone who handles conversations.</p>
@@ -250,7 +324,12 @@ export function EscalationAlertsSection({ canManage }: { canManage: boolean }) {
                         onChange={(event) => setMembers((current) => (event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id)))}
                       />
                       <span className={`h-2 w-2 rounded-full ${member.online ? "bg-emerald-400" : "bg-slate-600"}`} aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate">{member.fullName}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {member.fullName}
+                        {member.skills?.length ? (
+                          <span className="ml-2 text-xs text-sky-300">[{member.skills.join(", ")}]</span>
+                        ) : null}
+                      </span>
                       <span className="text-xs text-slate-500">
                         {member.role.toLowerCase()}
                         <span className="sr-only">{member.online ? ", online now" : ", offline"}</span>

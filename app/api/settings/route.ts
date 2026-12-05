@@ -1,4 +1,4 @@
-import { requireRole } from "@/src/lib/rbac";
+import { requirePermission } from "@/src/lib/access";
 import { auditUser } from "@/src/lib/audit";
 import { NextResponse } from "next/server";
 import { getCurrentSession, isValidEmail } from "@/src/lib/auth";
@@ -12,6 +12,8 @@ type SettingsPayload = {
   supportSignature?: unknown;
   /** Module 5: let the AI use what a customer said on other channels. */
   crossChannelMemory?: unknown;
+  /** Module 11: days to retain AuditLog entries; null keeps logs forever. */
+  auditRetentionDays?: unknown;
 };
 
 export async function PATCH(request: Request) {
@@ -21,7 +23,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "settings.manage");
 
   if (forbidden) {
     return forbidden;
@@ -64,6 +66,25 @@ export async function PATCH(request: Request) {
     );
   }
 
+  let auditRetentionDays: number | null | undefined;
+  if (body.auditRetentionDays !== undefined) {
+    if (body.auditRetentionDays === null || body.auditRetentionDays === "") {
+      auditRetentionDays = null;
+    } else if (
+      typeof body.auditRetentionDays === "number" &&
+      Number.isInteger(body.auditRetentionDays) &&
+      body.auditRetentionDays >= 7 &&
+      body.auditRetentionDays <= 3650
+    ) {
+      auditRetentionDays = body.auditRetentionDays;
+    } else {
+      return NextResponse.json(
+        { error: "Audit log retention must be between 7 and 3650 days, or keep forever." },
+        { status: 400 },
+      );
+    }
+  }
+
   const timezone = typeof body.timezone === "string" && body.timezone.trim() ? body.timezone.trim().slice(0, 80) : "Asia/Karachi";
   const theme = typeof body.theme === "string" && body.theme.trim() ? body.theme.trim().slice(0, 40) : "dark";
   const supportSignature = typeof body.supportSignature === "string" ? body.supportSignature.trim().slice(0, 1000) || null : null;
@@ -89,6 +110,7 @@ export async function PATCH(request: Request) {
         ...(typeof body.crossChannelMemory === "boolean"
           ? { crossChannelMemory: body.crossChannelMemory }
           : {}),
+        ...(auditRetentionDays !== undefined ? { auditRetentionDays } : {}),
       },
       create: {
         workspaceId: session.user.workspaceId,
@@ -96,6 +118,7 @@ export async function PATCH(request: Request) {
         theme,
         supportSignature,
         crossChannelMemory: body.crossChannelMemory !== false,
+        auditRetentionDays: auditRetentionDays ?? null,
       },
     }),
   ]);
@@ -106,7 +129,13 @@ export async function PATCH(request: Request) {
     summary: `${session.user.fullName} updated the workspace settings`,
     targetType: "workspace",
     targetId: session.user.workspaceId,
-    metadata: { workspaceName, supportEmail, timezone: settings.timezone, crossChannelMemory: settings.crossChannelMemory },
+    metadata: {
+      workspaceName,
+      supportEmail,
+      timezone: settings.timezone,
+      crossChannelMemory: settings.crossChannelMemory,
+      auditRetentionDays: settings.auditRetentionDays,
+    },
     request,
   });
 

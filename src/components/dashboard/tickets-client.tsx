@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { formatTicketLabel } from "@/src/lib/canned-variables";
+import type { SalesTicketStatusItem } from "@/src/lib/sales-tickets";
 import { DashboardPageHeader } from "./dashboard-page-header";
+import { SalesTicketSettingsModal } from "./sales-ticket-settings-modal";
 
 export type TicketSort = "newest" | "oldest" | "updated" | "priority";
 
 export type TicketFilters = {
   q: string;
+  type: string;
   status: string;
   priority: string;
   source: string;
@@ -24,8 +27,12 @@ type TicketItem = {
   previewText: string | null;
   requesterName: string | null;
   requesterEmail: string | null;
+  requesterPhone?: string | null;
+  contactId?: string | null;
   source: string;
+  type?: string;
   status: string;
+  customStatus?: string | null;
   priority: string;
   createdAt: string;
   inboxName: string | null;
@@ -42,6 +49,7 @@ type NamedOption = {
 
 type TicketsClientProps = {
   tickets: TicketItem[];
+  salesStatuses?: SalesTicketStatusItem[];
   total: number;
   page: number;
   pageSize: number;
@@ -88,7 +96,7 @@ const sortOptions: Array<{ value: TicketSort; label: string }> = [
   { value: "priority", label: "Highest priority" },
 ];
 
-const filterKeys: FilterKey[] = ["priority", "status", "source", "assignee", "inbox", "tag"];
+const filterKeys: FilterKey[] = ["type", "priority", "status", "source", "assignee", "inbox", "tag"];
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -439,6 +447,7 @@ function TicketActionMenu({
 
 export function TicketsClient({
   tickets,
+  salesStatuses = [],
   total,
   page,
   pageSize,
@@ -455,6 +464,8 @@ export function TicketsClient({
   const [searchInput, setSearchInput] = useState(filters.q);
   const [view, setView] = useState<ViewMode>("list");
   const [openMenu, setOpenMenu] = useState<MenuName>(null);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
+  const [showSalesConfig, setShowSalesConfig] = useState(false);
   const [ticketMenuId, setTicketMenuId] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -515,6 +526,15 @@ export function TicketsClient({
   const tagOptions: Option[] = tags.map((tag) => ({ value: tag.id, label: tag.name }));
 
   const filterMenus: Array<{ key: FilterKey; label: string; options: Option[] }> = [
+    {
+      key: "type",
+      label: "Type",
+      options: [
+        { value: "", label: "All" },
+        { value: "SUPPORT", label: "Support" },
+        { value: "SALES", label: "Sales" },
+      ],
+    },
     { key: "priority", label: "Priority", options: enumOptions(priorityValues) },
     { key: "status", label: "Status", options: enumOptions(statusValues) },
     // "State" in the SRS means the channel a ticket arrived through (UI-33).
@@ -569,6 +589,7 @@ export function TicketsClient({
     setSearchInput("");
     navigate({
       q: "",
+      type: "",
       status: "",
       priority: "",
       source: "",
@@ -871,14 +892,37 @@ export function TicketsClient({
   }
 
   function renderBadges(ticket: TicketItem) {
+    const matchedSalesStatus = ticket.customStatus
+      ? salesStatuses.find(
+          (item) => item.label.toLowerCase() === ticket.customStatus?.toLowerCase(),
+        )
+      : null;
+
     return (
       <div className="mt-4 flex flex-wrap gap-2">
+        {ticket.type === "SALES" ? (
+          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+            Sales
+          </span>
+        ) : null}
         <span className={priorityClass(ticket.priority)}>
           {formatTicketLabel(ticket.priority)}
         </span>
-        <span className={statusClass(ticket.status)}>
-          {formatTicketLabel(ticket.status)}
-        </span>
+        {ticket.customStatus ? (
+          <span
+            className="rounded-full border px-2.5 py-1 text-xs font-medium text-white"
+            style={{
+              borderColor: matchedSalesStatus?.color ?? "rgba(255,255,255,0.2)",
+              backgroundColor: "rgba(255,255,255,0.06)",
+            }}
+          >
+            {ticket.customStatus}
+          </span>
+        ) : (
+          <span className={statusClass(ticket.status)}>
+            {formatTicketLabel(ticket.status)}
+          </span>
+        )}
         {ticket.tags.map((tag) => (
           <span
             key={`${ticket.id}-${tag}`}
@@ -892,6 +936,7 @@ export function TicketsClient({
   }
 
   function renderRequester(ticket: TicketItem) {
+    const contactText = [ticket.requesterEmail, ticket.requesterPhone].filter(Boolean).join(" · ");
     return (
       <div className="flex min-w-0 items-center gap-3">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1b1b1b] text-xs font-semibold text-white">
@@ -902,7 +947,7 @@ export function TicketsClient({
             {ticket.requesterName ?? "Unknown requester"}
           </p>
           <p className="truncate text-xs text-slate-400">
-            {ticket.requesterEmail ?? "No email added"}
+            {contactText || "No email or phone"}
           </p>
         </div>
       </div>
@@ -980,6 +1025,28 @@ export function TicketsClient({
         </div>
 
         <div className="flex flex-wrap gap-2.5 xl:justify-end">
+          <button
+            type="button"
+            onClick={() => setShowSalesConfig(true)}
+            className="inline-flex h-9 items-center justify-center rounded-lg border border-white/10 bg-[#111111] px-3.5 text-sm font-medium text-white transition hover:bg-[#191919]"
+          >
+            Sales Setup
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={advancedFiltersOpen}
+            aria-controls="tickets-advanced-filters"
+            onClick={() => setAdvancedFiltersOpen((current) => !current)}
+            className={`inline-flex h-9 items-center justify-center rounded-lg border px-3.5 text-sm font-medium transition ${
+              advancedFiltersOpen
+                ? "border-white bg-white text-[#050505]"
+                : "border-white/10 bg-[#111111] text-white hover:bg-[#191919]"
+            }`}
+          >
+            Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+          </button>
+
           {activeFilterCount > 0 ? (
             <button
               type="button"
@@ -1007,6 +1074,57 @@ export function TicketsClient({
           ))}
         </div>
       </div>
+
+      {advancedFiltersOpen ? (
+        <section
+          id="tickets-advanced-filters"
+          role="region"
+          aria-label="Advanced filters"
+          className="mt-4 rounded-xl border border-white/10 bg-[#0d0d0d] p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Advanced filters</h2>
+              <p className="text-xs text-slate-400">
+                Combine priority, status, channel, assignee, inbox, tag, and sort order.
+              </p>
+            </div>
+            {activeFilterCount > 0 ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-xs font-medium text-slate-300 underline underline-offset-2 hover:text-white"
+              >
+                Reset all filters
+              </button>
+            ) : null}
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filterMenus.map((item) => (
+              <div key={`panel-${item.key}`}>
+                <label
+                  htmlFor={`advanced-filter-${item.key}`}
+                  className="mb-1.5 block text-xs font-medium text-slate-300"
+                >
+                  {item.label}
+                </label>
+                <select
+                  id={`advanced-filter-${item.key}`}
+                  value={filters[item.key]}
+                  onChange={(event) => navigate({ [item.key]: event.target.value })}
+                  className="h-9 w-full rounded-lg border border-white/10 bg-[#111111] px-3 text-sm text-white outline-none transition focus:border-white"
+                >
+                  {item.options.map((option) => (
+                    <option key={option.value || "__all__"} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {error ? (
         <p
@@ -1467,6 +1585,15 @@ export function TicketsClient({
           </div>
         </div>
       ) : null}
+
+      <SalesTicketSettingsModal
+        open={showSalesConfig}
+        onClose={() => setShowSalesConfig(false)}
+        onSaved={() => {
+          setSuccess("Saved sales ticket custom fields and statuses.");
+          refreshList();
+        }}
+      />
     </div>
   );
 }

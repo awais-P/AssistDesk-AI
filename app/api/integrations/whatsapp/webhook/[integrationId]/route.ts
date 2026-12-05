@@ -6,6 +6,10 @@ import {
   sendWhatsAppText,
   verifyWhatsAppSignature,
 } from "@/src/lib/integrations/whatsapp";
+import {
+  maybeSendWhatsAppVoiceNote,
+  prepareInboundWhatsAppMessage,
+} from "@/src/lib/integrations/whatsapp-media";
 import { prisma } from "@/src/lib/prisma";
 import { safeEqual } from "@/src/lib/secrets";
 
@@ -91,6 +95,11 @@ export async function POST(request: Request, context: WhatsAppWebhookRouteContex
   after(async () => {
     for (const message of messages) {
       try {
+        const prepared = await prepareInboundWhatsAppMessage({
+          message,
+          accessToken: config.accessToken,
+        });
+
         await handleChannelInbound({
           integration,
           channel: "WHATSAPP",
@@ -99,14 +108,28 @@ export async function POST(request: Request, context: WhatsAppWebhookRouteContex
           identity: { whatsappId: message.from, name: message.name },
           customerName: message.name,
           customerPhone: `+${message.from}`,
-          text: message.text,
-          deliver: (reply) =>
-            sendWhatsAppText({
+          text: prepared.text,
+          attachments: prepared.attachments,
+          extraSystemPrompt: prepared.extraSystemPrompt,
+          deliver: async (reply) => {
+            await sendWhatsAppText({
               accessToken: config.accessToken,
               phoneNumberId: config.phoneNumberId,
               to: message.from,
               text: reply,
-            }),
+            });
+
+            if (prepared.wasVoiceNote) {
+              await maybeSendWhatsAppVoiceNote({
+                accessToken: config.accessToken,
+                phoneNumberId: config.phoneNumberId,
+                to: message.from,
+                replyText: reply,
+              }).catch((error) =>
+                console.warn("[whatsapp] Failed to send outbound voice note:", error),
+              );
+            }
+          },
         });
       } catch (error) {
         console.error("[whatsapp] Failed to handle message:", error);
@@ -118,7 +141,7 @@ export async function POST(request: Request, context: WhatsAppWebhookRouteContex
         accessToken: config.accessToken,
         phoneNumberId: config.phoneNumberId,
         to: message.from,
-        text: "Sorry, I can only read text messages right now. Please type your question.",
+        text: "Sorry, I can only read text, images, documents, and voice notes right now.",
       }).catch((error) => console.error("[whatsapp] Failed to send notice:", error));
     }
   });

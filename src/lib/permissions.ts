@@ -10,14 +10,22 @@ const rank: Record<BaseRole, number> = { AGENT: 1, MANAGER: 2, ADMIN: 3, OWNER: 
 
 export type PermissionKey =
   | "tickets.handle"
+  | "tickets.delete"
   | "escalations.assign"
   | "refunds.approve"
+  | "contacts.manage"
   | "data.export"
+  | "analytics.view"
   | "knowledge.manage"
+  | "agents.manage"
+  | "chatbots.manage"
   | "escalations.settings"
   | "audit.view"
   | "apikeys.manage"
   | "connectors.manage"
+  | "integrations.manage"
+  | "team.manage"
+  | "settings.manage"
   | "roles.manage"
   | "billing.manage";
 
@@ -31,14 +39,22 @@ export type PermissionDefinition = {
 
 export const PERMISSIONS: PermissionDefinition[] = [
   { key: "tickets.handle", label: "Handle tickets, chats and escalations", description: "Reply to customers, accept and resolve their own escalations.", group: "Support", minRole: "AGENT" },
+  { key: "tickets.delete", label: "Delete tickets", description: "Permanently delete tickets or run bulk ticket deletions.", group: "Support", minRole: "MANAGER" },
   { key: "escalations.assign", label: "Assign and take over escalations", description: "Give an escalation to a team member or take it from a colleague.", group: "Support", minRole: "MANAGER" },
   { key: "refunds.approve", label: "Approve refunds", description: "Approve or decline the refund requests the AI collects; approving refunds the order in Shopify.", group: "Support", minRole: "MANAGER" },
+  { key: "contacts.manage", label: "Manage customers and leads", description: "Edit or erase customer records and manage leads.", group: "Support", minRole: "MANAGER" },
   { key: "data.export", label: "Export data", description: "Download leads, analytics, escalations and the audit log as CSV.", group: "Data", minRole: "MANAGER" },
+  { key: "analytics.view", label: "Review AI responses & analytics insights", description: "Inspect and mark AI replies for improvement.", group: "Data", minRole: "MANAGER" },
   { key: "knowledge.manage", label: "Manage the knowledge base", description: "Add, edit, re-index and delete knowledge sources.", group: "AI & knowledge", minRole: "MANAGER" },
+  { key: "agents.manage", label: "Manage AI agents, prompts & tools", description: "Configure AI agents, prompt templates and built-in/custom tools.", group: "AI & knowledge", minRole: "MANAGER" },
+  { key: "chatbots.manage", label: "Manage chatbots, tags & canned replies", description: "Configure chat widgets, canned responses and ticket tags.", group: "AI & knowledge", minRole: "MANAGER" },
   { key: "escalations.settings", label: "Change escalation rules", description: "Triggers, sentiment threshold, trigger phrases and response time.", group: "Administration", minRole: "ADMIN" },
   { key: "audit.view", label: "View the security & audit log", description: "Sign-ins, role changes, settings, API and data access.", group: "Administration", minRole: "ADMIN" },
   { key: "apikeys.manage", label: "Manage API keys", description: "Create and revoke keys for the public API.", group: "Administration", minRole: "ADMIN" },
   { key: "connectors.manage", label: "Manage connectors", description: "Connect HubSpot and Shopify.", group: "Administration", minRole: "ADMIN" },
+  { key: "integrations.manage", label: "Manage channels, webhooks & automations", description: "Configure inboxes, WhatsApp/Slack/email, webhooks, lead/refund/appointment rules.", group: "Administration", minRole: "ADMIN" },
+  { key: "team.manage", label: "Manage team members", description: "Invite, deactivate, remove or tag skills on team members.", group: "Administration", minRole: "ADMIN" },
+  { key: "settings.manage", label: "Manage general workspace settings", description: "Workspace timezone, signature, retention and defaults.", group: "Administration", minRole: "ADMIN" },
   { key: "roles.manage", label: "Manage custom roles", description: "Create roles and give them to team members.", group: "Administration", minRole: "ADMIN" },
   { key: "billing.manage", label: "Manage the subscription", description: "Choose, change or cancel the plan and see invoices.", group: "Administration", minRole: "ADMIN" },
 ];
@@ -47,7 +63,7 @@ export const PERMISSION_KEYS = PERMISSIONS.map((permission) => permission.key);
 export const PERMISSION_BY_KEY = new Map(PERMISSIONS.map((permission) => [permission.key, permission]));
 
 /** Permissions that a custom role can never be given below Admin. */
-export const ADMIN_ONLY_PERMISSIONS: PermissionKey[] = ["roles.manage", "apikeys.manage", "billing.manage"];
+export const ADMIN_ONLY_PERMISSIONS: PermissionKey[] = ["roles.manage", "apikeys.manage", "billing.manage", "team.manage", "settings.manage"];
 
 export type PermissionSubject = {
   role: string;

@@ -172,8 +172,13 @@ export async function openEscalation(input: OpenEscalationInput) {
     }
 
     const now = new Date();
-    // Round-robin routing (if switched on) picks who it goes to; it stays PENDING until they accept.
-    const routed = actor ? null : await routeNewEscalation(tx, workspaceId, now);
+    // Round-robin or skill-based routing (if enabled) assigns PENDING escalations automatically.
+    const routed = actor
+      ? null
+      : await routeNewEscalation(tx, workspaceId, now, {
+          reason: input.reason,
+          trigger: input.trigger,
+        });
     const escalation = await tx.escalation.create({
       data: {
         workspaceId,

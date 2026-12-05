@@ -1,9 +1,9 @@
+import { can } from "@/src/lib/permissions";
 import { notFound, redirect } from "next/navigation";
 import { LeadDetailWorkspace } from "@/src/components/dashboard/lead-detail-workspace";
 import { getCurrentSession } from "@/src/lib/auth";
 import { loadLeadDetail } from "@/src/lib/lead-detail";
 import { prisma } from "@/src/lib/prisma";
-import { hasRole } from "@/src/lib/rbac";
 
 type LeadDetailPageProps = {
   params: Promise<{
@@ -49,7 +49,7 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
     notFound();
   }
 
-  const isManager = hasRole(session.user.role, "MANAGER");
+  const isManager = can(session.user, "contacts.manage");
 
   return (
     <LeadDetailWorkspace

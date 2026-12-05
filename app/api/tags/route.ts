@@ -1,8 +1,8 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 
 type TagPayload = {
   id?: unknown;
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const denied = requireRole(session.user, "MANAGER");
+  const denied = requirePermission(session.user, "chatbots.manage");
 
   if (denied) {
     return denied;

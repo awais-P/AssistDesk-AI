@@ -118,6 +118,7 @@ export async function DELETE(
       id: true,
       workspaceId: true,
       storagePath: true,
+      storageUrl: true,
       chunkCount: true,
       vectorStore: true,
     },
@@ -131,7 +132,7 @@ export async function DELETE(
   }
 
   await purgeKnowledgeSourceVectors(knowledgeSource);
-  await deleteStoredKnowledgeFile(knowledgeSource.storagePath);
+  await deleteStoredKnowledgeFile(knowledgeSource.storagePath, knowledgeSource.storageUrl);
   await prisma.knowledgeSource.delete({
     where: {
       id,
@@ -180,6 +181,7 @@ export async function PATCH(
       id: true,
       type: true,
       storagePath: true,
+      storageUrl: true,
       fileName: true,
       mimeType: true,
     },
@@ -292,11 +294,12 @@ export async function PATCH(
         file: replacementFile,
       });
 
-      await deleteStoredKnowledgeFile(existing.storagePath);
+      await deleteStoredKnowledgeFile(existing.storagePath, existing.storageUrl);
       data.fileName = storedFile.fileName;
       data.mimeType = storedFile.mimeType;
       data.fileSize = storedFile.fileSize;
       data.storagePath = storedFile.storagePath;
+      data.storageUrl = storedFile.storageUrl;
       shouldQueue = true;
     }
 

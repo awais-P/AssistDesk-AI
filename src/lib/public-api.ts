@@ -2,12 +2,22 @@ import type { NextResponse } from "next/server";
 import { type ApiContext, type ApiScope, apiError, authenticateApi, ok, pageResult, parsePage } from "./api-keys";
 import { recordAudit } from "./audit";
 import { isValidEmail } from "./auth";
+import { checkLimit, limitMessage } from "./billing";
 import { resolveContact } from "./contacts";
 import { listEscalations } from "./escalation-queries";
+import {
+  deleteStoredKnowledgeFile,
+  purgeKnowledgeSourceVectors,
+  queueKnowledgeSourceProcessing,
+} from "./knowledge-indexing";
 import { captureLead } from "./leads";
 import { prisma } from "./prisma";
+import { assertPublicUrl } from "./safe-fetch";
 import { TicketNumberConflictError, createTicketWithMessage } from "./ticket-create";
 import { processIncomingTicket } from "./ticket-workflow";
+import { clampMaxPages } from "./web-crawler";
+import { MAX_WEBHOOKS_PER_WORKSPACE, loadEndpoint, loadEndpoints, parseEvents, serializeEndpoint } from "./webhook-admin";
+import { generateWebhookSecret, storeWebhookSecret, validateWebhookUrl } from "./webhooks";
 
 /**
  * Module 11 FE-2: the public REST API (/api/v1), for CRMs, help desks, e-commerce
@@ -180,6 +190,81 @@ export async function createTicketApi(context: ApiContext, request: Request) {
   return getTicketApi(context, ticketId).then(async (response) => ok(context, await response.json(), 201));
 }
 
+export async function updateTicketApi(context: ApiContext, id: string, request: Request) {
+  const body = await readJson(request);
+
+  if (!body) {
+    return apiError(400, "invalid_json", "Send a JSON object.");
+  }
+
+  const existing = await prisma.ticket.findFirst({
+    where: { id, workspaceId: context.workspaceId },
+    select: { id: true, status: true, priority: true },
+  });
+
+  if (!existing) {
+    return apiError(404, "not_found", "No ticket with this id in your workspace.");
+  }
+
+  const data: Record<string, unknown> = {};
+
+  if (body.status !== undefined) {
+    const status = String(body.status);
+
+    if (!TICKET_STATUSES.includes(status)) {
+      return apiError(400, "invalid_status", `status must be one of ${TICKET_STATUSES.join(", ")}.`);
+    }
+
+    data.status = status;
+  }
+
+  if (body.priority !== undefined) {
+    const priority = String(body.priority);
+
+    if (!PRIORITIES.includes(priority)) {
+      return apiError(400, "invalid_priority", `priority must be one of ${PRIORITIES.join(", ")}.`);
+    }
+
+    data.priority = priority;
+  }
+
+  const reply = text(body.reply, 10_000);
+
+  if (body.reply !== undefined && !reply) {
+    return apiError(400, "invalid_reply", "reply cannot be empty when provided.");
+  }
+
+  if (Object.keys(data).length === 0 && !reply) {
+    return apiError(400, "missing_fields", "Provide status, priority, or reply.");
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (reply) {
+      await tx.ticketMessage.create({
+        data: {
+          ticketId: existing.id,
+          workspaceId: context.workspaceId,
+          sender: "AGENT",
+          content: reply,
+          authorName: context.actor.name,
+        },
+      });
+      data.previewText = reply.slice(0, 300);
+    }
+
+    if (Object.keys(data).length > 0) {
+      await tx.ticket.update({
+        where: { id: existing.id },
+        data: data as never,
+        select: { id: true },
+      });
+    }
+  });
+
+  await audit(context, request, "api.ticket_updated", `${context.actor.name} updated ticket ${existing.id}`, "ticket", existing.id);
+  return getTicketApi(context, existing.id);
+}
+
 // ------------------------------------------------------------------- contacts
 
 const contactSelect = { id: true, name: true, email: true, phone: true, lastChannel: true, firstSeenAt: true, lastSeenAt: true } as const;
@@ -345,4 +430,314 @@ export async function listEscalationsApi(context: ApiContext, request: Request) 
       resolution: item.resolution,
     })),
   });
+}
+
+// ------------------------------------------------------------------ knowledge
+
+const knowledgeSelect = {
+  id: true,
+  title: true,
+  type: true,
+  status: true,
+  sourceUrl: true,
+  fileName: true,
+  crawlMode: true,
+  maxPages: true,
+  pageCount: true,
+  chunkCount: true,
+  agentId: true,
+  createdAt: true,
+  updatedAt: true,
+  lastSyncedAt: true,
+} as const;
+
+export async function listKnowledgeApi(context: ApiContext, request: Request) {
+  const url = new URL(request.url);
+  const { limit, cursor } = parsePage(url);
+  const rows = await prisma.knowledgeSource.findMany({
+    where: { workspaceId: context.workspaceId, status: { not: "DELETED" } },
+    select: knowledgeSelect,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    ...cursorArgs(cursor),
+  });
+  return ok(context, pageResult(rows, limit));
+}
+
+export async function getKnowledgeApi(context: ApiContext, id: string) {
+  const source = await prisma.knowledgeSource.findFirst({
+    where: { id, workspaceId: context.workspaceId, status: { not: "DELETED" } },
+    select: { ...knowledgeSelect, rawText: true, processingError: true },
+  });
+  return source ? ok(context, { data: source }) : apiError(404, "not_found", "Knowledge source not found.");
+}
+
+export async function createKnowledgeApi(context: ApiContext, request: Request) {
+  const body = await readJson(request);
+
+  if (!body) {
+    return apiError(400, "invalid_json", "Send a JSON object.");
+  }
+
+  const planCheck = await checkLimit(context.workspaceId, "knowledgeSources");
+
+  if (!planCheck.allowed) {
+    return apiError(402, "plan_limit", limitMessage("knowledgeSources", planCheck));
+  }
+
+  const title = text(body.title, 160);
+  const type = String(body.type ?? (body.url || body.sourceUrl ? "URL" : "TEXT"));
+  const rawText = text(body.content ?? body.rawText, 100_000) || null;
+  const sourceUrl = text(body.url ?? body.sourceUrl, 2000) || null;
+  const crawlMode = body.crawl_mode === "CRAWL" || body.crawlMode === "CRAWL" ? "CRAWL" : "SINGLE";
+  const maxPages = clampMaxPages(Number(body.max_pages ?? body.maxPages ?? 1), crawlMode);
+  const agentId = text(body.agent_id ?? body.agentId, 64) || null;
+
+  if (!title) {
+    return apiError(400, "missing_fields", "title is required.");
+  }
+
+  if (type !== "TEXT" && type !== "URL") {
+    return apiError(400, "invalid_type", "type must be TEXT or URL.");
+  }
+
+  if (type === "TEXT" && !rawText) {
+    return apiError(400, "missing_fields", "content is required for TEXT knowledge sources.");
+  }
+
+  if (type === "URL") {
+    if (!sourceUrl) {
+      return apiError(400, "missing_fields", "url is required for URL knowledge sources.");
+    }
+
+    try {
+      await assertPublicUrl(sourceUrl);
+    } catch {
+      return apiError(400, "invalid_url", "Provide a valid public http(s) URL.");
+    }
+  }
+
+  if (agentId) {
+    const agent = await prisma.aIAgent.findFirst({ where: { id: agentId, workspaceId: context.workspaceId }, select: { id: true } });
+
+    if (!agent) {
+      return apiError(404, "not_found", "agent_id was not found in this workspace.");
+    }
+  }
+
+  const created = await prisma.knowledgeSource.create({
+    data: {
+      workspaceId: context.workspaceId,
+      agentId,
+      title,
+      type,
+      status: "PENDING",
+      sourceUrl: type === "URL" ? sourceUrl : null,
+      rawText: type === "TEXT" ? rawText : null,
+      crawlMode: type === "URL" ? crawlMode : "SINGLE",
+      maxPages: type === "URL" ? maxPages : 1,
+    },
+    select: knowledgeSelect,
+  });
+
+  queueKnowledgeSourceProcessing(created.id);
+  await audit(context, request, "api.knowledge_created", `${context.actor.name} added knowledge source: ${title}`, "knowledge_source", created.id);
+  return ok(context, { data: created }, 201);
+}
+
+export async function updateKnowledgeApi(context: ApiContext, id: string, request: Request) {
+  const body = await readJson(request);
+
+  if (!body) {
+    return apiError(400, "invalid_json", "Send a JSON object.");
+  }
+
+  const existing = await prisma.knowledgeSource.findFirst({
+    where: { id, workspaceId: context.workspaceId, status: { not: "DELETED" } },
+    select: { id: true, type: true, crawlMode: true },
+  });
+
+  if (!existing) {
+    return apiError(404, "not_found", "Knowledge source not found.");
+  }
+
+  const data: Record<string, unknown> = {};
+  let shouldReindex = body.reindex === true;
+
+  if (body.title !== undefined) {
+    const title = text(body.title, 160);
+    if (!title) return apiError(400, "invalid_title", "title cannot be empty.");
+    data.title = title;
+  }
+
+  if (body.content !== undefined || body.rawText !== undefined) {
+    const content = text(body.content ?? body.rawText, 100_000);
+    if (!content) return apiError(400, "invalid_content", "content cannot be empty.");
+    data.rawText = content;
+    shouldReindex = true;
+  }
+
+  if (body.url !== undefined || body.sourceUrl !== undefined) {
+    const sourceUrl = text(body.url ?? body.sourceUrl, 2000);
+
+    try {
+      await assertPublicUrl(sourceUrl);
+    } catch {
+      return apiError(400, "invalid_url", "Provide a valid public http(s) URL.");
+    }
+
+    data.sourceUrl = sourceUrl;
+    shouldReindex = true;
+  }
+
+  if (Object.keys(data).length === 0 && !shouldReindex) {
+    return apiError(400, "missing_fields", "Provide title, content, url, or reindex: true.");
+  }
+
+  if (shouldReindex) {
+    data.status = "PENDING";
+    data.processingError = null;
+  }
+
+  const updated = await prisma.knowledgeSource.update({
+    where: { id: existing.id },
+    data: data as never,
+    select: knowledgeSelect,
+  });
+
+  if (shouldReindex) {
+    queueKnowledgeSourceProcessing(updated.id);
+  }
+
+  await audit(context, request, "api.knowledge_updated", `${context.actor.name} updated knowledge source ${updated.title}`, "knowledge_source", updated.id);
+  return ok(context, { data: updated });
+}
+
+export async function deleteKnowledgeApi(context: ApiContext, id: string, request: Request) {
+  const source = await prisma.knowledgeSource.findFirst({
+    where: { id, workspaceId: context.workspaceId },
+    select: { id: true, workspaceId: true, title: true, storagePath: true, storageUrl: true, chunkCount: true, vectorStore: true },
+  });
+
+  if (!source) {
+    return apiError(404, "not_found", "Knowledge source not found.");
+  }
+
+  await purgeKnowledgeSourceVectors(source);
+  await deleteStoredKnowledgeFile(source.storagePath, source.storageUrl);
+  await prisma.knowledgeSource.delete({ where: { id: source.id } });
+  await audit(context, request, "api.knowledge_deleted", `${context.actor.name} deleted knowledge source: ${source.title}`, "knowledge_source", source.id);
+  return ok(context, { deleted: true });
+}
+
+// ------------------------------------------------------------------- webhooks
+
+export async function listWebhooksApi(context: ApiContext) {
+  return ok(context, { data: await loadEndpoints(context.workspaceId) });
+}
+
+export async function createWebhookApi(context: ApiContext, request: Request) {
+  const body = await readJson(request);
+
+  if (!body) {
+    return apiError(400, "invalid_json", "Send a JSON object.");
+  }
+
+  const count = await prisma.webhookEndpoint.count({ where: { workspaceId: context.workspaceId } });
+
+  if (count >= MAX_WEBHOOKS_PER_WORKSPACE) {
+    return apiError(400, "limit_reached", `You can create up to ${MAX_WEBHOOKS_PER_WORKSPACE} webhooks.`);
+  }
+
+  const name = text(body.name, 80);
+  const urlCheck = await validateWebhookUrl(text(body.url, 500));
+  const events = parseEvents(body.events);
+
+  if (!name) {
+    return apiError(400, "missing_fields", "name is required.");
+  }
+
+  if (!urlCheck.ok) {
+    return apiError(400, "invalid_url", urlCheck.error);
+  }
+
+  if (!events) {
+    return apiError(400, "invalid_events", "Provide at least one valid webhook event.");
+  }
+
+  const secret = generateWebhookSecret();
+  const created = await prisma.webhookEndpoint.create({
+    data: {
+      workspaceId: context.workspaceId,
+      name,
+      url: urlCheck.url,
+      secret: storeWebhookSecret(secret),
+      events,
+    },
+  });
+  const saved = (await loadEndpoint(context.workspaceId, created.id))!;
+
+  await audit(context, request, "api.webhook_created", `${context.actor.name} created webhook: ${name}`, "webhook", created.id);
+  return ok(context, { data: serializeEndpoint(saved), secret }, 201);
+}
+
+export async function updateWebhookApi(context: ApiContext, id: string, request: Request) {
+  const body = await readJson(request);
+
+  if (!body) {
+    return apiError(400, "invalid_json", "Send a JSON object.");
+  }
+
+  const existing = await loadEndpoint(context.workspaceId, id);
+
+  if (!existing) {
+    return apiError(404, "not_found", "Webhook not found.");
+  }
+
+  const data: Record<string, unknown> = {};
+
+  if (body.name !== undefined) {
+    const name = text(body.name, 80);
+    if (!name) return apiError(400, "invalid_name", "name cannot be empty.");
+    data.name = name;
+  }
+
+  if (body.url !== undefined) {
+    const check = await validateWebhookUrl(text(body.url, 500));
+    if (!check.ok) return apiError(400, "invalid_url", check.error);
+    data.url = check.url;
+  }
+
+  if (body.events !== undefined) {
+    const events = parseEvents(body.events);
+    if (!events) return apiError(400, "invalid_events", "Provide at least one valid webhook event.");
+    data.events = events;
+  }
+
+  if (body.is_active !== undefined || body.isActive !== undefined) {
+    const active = body.is_active ?? body.isActive;
+    if (typeof active !== "boolean") return apiError(400, "invalid_flag", "is_active must be boolean.");
+    data.isActive = active;
+  }
+
+  if (Object.keys(data).length === 0) {
+    return apiError(400, "missing_fields", "Provide name, url, events, or is_active.");
+  }
+
+  await prisma.webhookEndpoint.update({ where: { id: existing.id }, data: data as never, select: { id: true } });
+  const saved = (await loadEndpoint(context.workspaceId, existing.id))!;
+  await audit(context, request, "api.webhook_updated", `${context.actor.name} updated webhook ${saved.name}`, "webhook", saved.id);
+  return ok(context, { data: serializeEndpoint(saved) });
+}
+
+export async function deleteWebhookApi(context: ApiContext, id: string, request: Request) {
+  const existing = await loadEndpoint(context.workspaceId, id);
+
+  if (!existing) {
+    return apiError(404, "not_found", "Webhook not found.");
+  }
+
+  await prisma.webhookEndpoint.delete({ where: { id: existing.id } });
+  await audit(context, request, "api.webhook_deleted", `${context.actor.name} deleted webhook: ${existing.name}`, "webhook", existing.id);
+  return ok(context, { deleted: true });
 }

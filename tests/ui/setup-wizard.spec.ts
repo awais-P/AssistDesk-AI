@@ -46,8 +46,11 @@ test("UI-SETUP-01 onboarding wizard creates inbox, agent, knowledge and chatbot 
   await page.getByPlaceholder("Support Assistant").fill("Wizard Assistant");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Step 3: knowledge as text; Back keeps the agent name (FR-3.5 / FR-4.5).
+  // Step 3: knowledge is required (FR-3.6); Back keeps the agent name (FR-3.5 / FR-4.5).
   await expect(page.getByRole("heading", { name: "Add Knowledge Base" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Skip for now" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText(/Add at least one website URL or manual knowledge text/i)).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByPlaceholder("Support Assistant")).toHaveValue("Wizard Assistant");
   await page.getByRole("button", { name: "Continue" }).click();

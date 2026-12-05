@@ -87,7 +87,7 @@ describe("IT-22 security and audit log - Module 11 FE-5, FE-3", () => {
     expect((await settings.PATCH(json({ workspaceName: "Hacked", supportEmail: "x@example.com" }, "PATCH"))).status).toBe(403);
     await settleAudits();
     const [denied] = await entries({ action: "access.denied", actorId: agent.id });
-    expect(denied).toMatchObject({ outcome: "DENIED", category: "access", metadata: { needed: "ADMIN", role: "AGENT" } });
+    expect(denied).toMatchObject({ outcome: "DENIED", category: "access", metadata: { permission: "settings.manage", role: "AGENT" } });
   });
 
   it("IT-22.04 the audit log is for admins; a refused look is itself logged", async () => {

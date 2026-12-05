@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 import { markVisitorSeen } from "@/src/lib/visitor-presence";
 import { notifyNewChatWhileOffline } from "@/src/lib/chat-alerts";
 import { authorizeWidgetRequest } from "@/src/lib/chatbot-widget";
-import { normalizeEmail, normalizePhone, resolveContact } from "@/src/lib/contacts";
+import { normalizeEmail, normalizePhone } from "@/src/lib/contacts";
 import { extractContactDetails, parseLeadForm, publicLeadForm } from "@/src/lib/lead-form";
 import { evaluateLeadCapture } from "@/src/lib/leads";
 import { createNotification } from "@/src/lib/notifications";
@@ -28,10 +28,14 @@ import {
 } from "@/src/lib/widget-conversation";
 import {
   getSessionForMessage,
+  guardWidgetIdentityLinking,
+  issueVisitorOtpChallenge,
   loadWidgetSession,
   readWidgetSessionToken,
   serializeWidgetSession,
+  verificationPromptForSession,
 } from "@/src/lib/widget-session";
+import { publishConversationEvent } from "@/src/lib/realtime";
 
 async function loadPendingConfirmation(sessionId: string, workspaceId: string) {
   const pending = await prisma.toolExecution.findFirst({
@@ -123,21 +127,42 @@ export async function GET(request: Request, context: WidgetMessagesRouteContext)
       : Promise.resolve(null),
   ]);
 
-  const leadForm = session.leadState === "PROMPTED" ? parseLeadForm(chatbot.leadForm) : null;
+  let currentSession = session;
+  const hasUnreadTeamOrAi = messages.some(
+    (msg) =>
+      msg.sender !== "USER" &&
+      (!session.visitorReadAt || msg.createdAt.getTime() > session.visitorReadAt.getTime()),
+  );
+
+  if (session.status !== "CLOSED" && hasUnreadTeamOrAi) {
+    currentSession = await prisma.chatSession.update({
+      where: { id: session.id },
+      data: { visitorReadAt: new Date() },
+      include: { chatbot: { select: { sessionTimeoutMinutes: true } } },
+    });
+    publishConversationEvent({
+      workspaceId: chatbot.workspaceId,
+      sessionId: session.id,
+      type: "session",
+    });
+  }
+
+  const leadForm = currentSession.leadState === "PROMPTED" ? parseLeadForm(chatbot.leadForm) : null;
 
   return NextResponse.json({
-    session: serializeWidgetSession(session),
+    session: serializeWidgetSession(currentSession),
     messages: messages.reverse().map(serializeWidgetMessage),
     operatorsOnline,
     pendingConfirmation,
+    verificationRequired: verificationPromptForSession(currentSession),
     leadPrompt:
-      leadForm?.enabled && session.status !== "CLOSED"
+      leadForm?.enabled && currentSession.status !== "CLOSED"
         ? {
             form: publicLeadForm(leadForm),
             prefill: {
-              name: session.customerName ?? "",
-              email: session.customerEmail ?? "",
-              phone: session.customerPhone ?? "",
+              name: currentSession.customerName ?? "",
+              email: currentSession.customerEmail ?? "",
+              phone: currentSession.customerPhone ?? "",
             },
           }
         : null,
@@ -257,7 +282,7 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
     return NextResponse.json({ error: "Please provide your name before starting the chat." }, { status: 400 });
   }
 
-  if (chatbot.requireEmail && !session.customerEmail) {
+  if (chatbot.requireEmail && !session.customerEmail && !session.pendingVerifyEmail) {
     return NextResponse.json({ error: "Please provide your email before starting the chat." }, { status: 400 });
   }
 
@@ -324,30 +349,41 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
   }
 
   // Module 8 FE-2: contact details the visitor types in the chat are remembered and
-  // linked to their customer record, like details given in a form.
+  // linked to their customer record unless they match an existing customer (SEC-31 OTP).
   let current = session;
   const typed = extractContactDetails(content);
 
   if ((typed.email && !session.customerEmail) || (typed.phone && !session.customerPhone)) {
-    const contact = await resolveContact(
-      chatbot.workspaceId,
-      {
+    const { contact, deferredVerifyContact, submittedEmail } = await guardWidgetIdentityLinking({
+      workspaceId: chatbot.workspaceId,
+      existingSession: session,
+      identity: {
         name: session.customerName,
         email: typed.email,
         phone: typed.phone,
         visitorId: text(body.visitorId, 64) || null,
       },
-      "WEB_WIDGET",
-    );
-    current = await prisma.chatSession.update({
-      where: { id: session.id },
-      data: {
-        customerEmail: session.customerEmail ?? typed.email,
-        customerPhone: session.customerPhone ?? typed.phone,
-        ...(contact ? { contactId: contact.id } : {}),
-      },
-      include: { chatbot: { select: { sessionTimeoutMinutes: true } } },
     });
+
+    if (deferredVerifyContact) {
+      await issueVisitorOtpChallenge({
+        sessionId: session.id,
+        workspaceId: chatbot.workspaceId,
+        targetContact: deferredVerifyContact,
+        submittedEmail,
+        brandName: chatbot.name,
+      });
+    } else {
+      current = await prisma.chatSession.update({
+        where: { id: session.id },
+        data: {
+          customerEmail: session.customerEmail ?? typed.email,
+          customerPhone: session.customerPhone ?? typed.phone,
+          ...(contact ? { contactId: contact.id } : {}),
+        },
+        include: { chatbot: { select: { sessionTimeoutMinutes: true } } },
+      });
+    }
   }
 
   // A visitor who keeps chatting instead of filling in the lead form has skipped it.
@@ -399,6 +435,7 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
       messages: newMessages.map(serializeWidgetMessage),
       waitingForHuman,
       pendingConfirmation: fresh.status === "ACTIVE" ? pendingConfirmation : null,
+      verificationRequired: verificationPromptForSession(fresh),
       // The AI waits until the visitor submits or skips this form.
       leadPrompt:
         leadDecision.action === "PROMPT"

@@ -109,7 +109,7 @@ const [ownerRow] = await q(`select u.role, u."passwordHash", u."workspaceId" fro
 check("new user is the workspace OWNER", ownerRow?.role === "OWNER", ownerRow?.role);
 check("password stored as a hash (not plaintext)", ownerRow && !ownerRow.passwordHash.includes("Verify-Pass") && ownerRow.passwordHash.length > 30, ownerRow?.passwordHash.slice(0, 7));
 const [sessionRow] = await q(`select token from "Session" s join "User" u on u.id=s."userId" where u.email=$1 limit 1`, [ownerEmail]);
-check("session token stored hashed", sessionRow && !O.includes(sessionRow.token), "cookie value ≠ stored hash");
+check("session token stored hashed", Boolean(sessionRow && O && !O.includes(sessionRow.token)), "cookie value ≠ stored hash");
 
 const pwBad = await call("/api/profile/password", { method: "PATCH", cookie: O, body: { currentPassword: "nope-nope-nope", newPassword: "Verify-Pass-2027" } });
 check("password change needs the current password", pwBad.status >= 400, pwBad.status);
@@ -119,14 +119,15 @@ const relog = await login(ownerEmail, "Verify-Pass-2027", "198.51.100.6");
 check("sign in with the new password", relog.response.status === 200, relog.response.status);
 const O2 = relog.cookie;
 
-const invite = await call("/api/users", { method: "POST", cookie: O2, body: { emails: [`agent.${RUN}@example.com`], role: "AGENT" } });
+const agentEmail = `agent.${RUN}@example.com`;
+const invite = await call("/api/users", { method: "POST", cookie: O2, body: { emails: [agentEmail], role: "AGENT" } });
 const agentUser = invite.data.users?.[0];
 check("owner invites an Agent with a one-time temporary password", invite.status === 200 && agentUser?.temporaryPassword, invite.status);
 // SEC-17: an invited user verifies their email first (the invitation email carries the link).
-const unverifiedLogin = await login(`agent.${RUN}@example.com`, agentUser?.temporaryPassword ?? "", "198.51.100.8");
+const unverifiedLogin = await login(agentEmail, agentUser?.temporaryPassword ?? "", "198.51.100.8");
 check("an invited user can't sign in before verifying the email", unverifiedLogin.response.status >= 400 && !unverifiedLogin.cookie, unverifiedLogin.response.status);
-await verifyEmail(`agent.${RUN}@example.com`);
-const agentLogin = await login(`agent.${RUN}@example.com`, agentUser?.temporaryPassword ?? "", "198.51.100.7");
+await verifyEmail(agentEmail);
+const agentLogin = await login(agentEmail, agentUser?.temporaryPassword ?? "", "198.51.100.7");
 const G = agentLogin.cookie;
 check("invited agent must change the temporary password", agentLogin.response.status === 200 && /password/i.test(JSON.stringify(agentLogin.response.data)), JSON.stringify(agentLogin.response.data));
 for (const [path, method, body] of [
@@ -468,7 +469,12 @@ for (const path of [
   check(`page ${path}`, response.status === 200 && !broken, `${response.status}${broken ? " (error text in page)" : ""}`);
 }
 const anon = await fetch(`${BASE}/dashboard`, { redirect: "manual" });
-check("dashboard redirects anonymous visitors to login", anon.status >= 300 && anon.status < 400, anon.status);
+const anonLocation = anon.headers.get("location") ?? "";
+const anonText = await anon.text();
+const anonRedirects =
+  (anon.status >= 300 && anon.status < 400 && anonLocation.includes("/login")) ||
+  (anon.status === 200 && anonText.includes("NEXT_REDIRECT") && anonText.includes("/login") && !anonText.includes("Sign out"));
+check("dashboard redirects anonymous visitors to login", anonRedirects, `${anon.status}${anonLocation ? ` -> ${anonLocation}` : " (streamed NEXT_REDIRECT -> /login)"}`);
 
 // ---------------------------------------------------------------- summary
 receiver.close();

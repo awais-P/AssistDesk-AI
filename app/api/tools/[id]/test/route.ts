@@ -1,7 +1,8 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
+import { loadSalesTicketToolParameters } from "@/src/lib/sales-ticket-settings";
 import { testTool } from "@/src/lib/tools/registry";
 import { serializeTool } from "@/src/lib/tools/tool-admin";
 
@@ -19,7 +20,7 @@ export async function POST(request: Request, context: ToolTestContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "agents.manage");
 
   if (forbidden) {
     return forbidden;
@@ -33,7 +34,7 @@ export async function POST(request: Request, context: ToolTestContext) {
   }
 
   if (tool.type === "HTTP") {
-    const admin = requireRole(session.user, "ADMIN");
+    const admin = requirePermission(session.user, "integrations.manage");
 
     if (admin) {
       return admin;
@@ -45,12 +46,16 @@ export async function POST(request: Request, context: ToolTestContext) {
   const startedAt = Date.now();
   const result = await testTool(session.user.workspaceId, tool, input, session.user);
   const updated = await prisma.agentTool.findUniqueOrThrow({ where: { id: tool.id }, include: { bindings: { select: { agentId: true } } } });
+  const salesParameters =
+    updated.builtInKey === "create_sales_ticket"
+      ? await loadSalesTicketToolParameters(session.user.workspaceId)
+      : undefined;
 
   return NextResponse.json({
     ok: result.ok,
     status: "status" in result ? result.status : "ERROR",
     output: "output" in result ? result.output : { error: result.error },
     latencyMs: Date.now() - startedAt,
-    tool: serializeTool(updated),
+    tool: serializeTool(updated, undefined, salesParameters),
   });
 }

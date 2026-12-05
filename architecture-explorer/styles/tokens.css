@@ -1,0 +1,112 @@
+:root {
+  --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 999px;
+
+  --sidebar-width: 296px;
+  --topbar-height: 58px;
+
+  --transition-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-mid: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #0b0b0c;
+  --bg-surface: #121214;
+  --bg-elevated: #1a1a1d;
+  --bg-hover: #232327;
+  --bg-code: #080809;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.22);
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  /* Monochrome neutral accents */
+  --accent-blue: #e4e4e7;
+  --accent-indigo: #d4d4d8;
+  --accent-emerald: #d4d4d8;
+  --accent-amber: #f4f4f5;
+  --accent-rose: #d4d4d8;
+  --accent-violet: #d4d4d8;
+  --accent-cyan: #e4e4e7;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.65);
+  --grid-dot: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f5f5f6;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ececef;
+  --bg-hover: #e2e2e6;
+  --bg-code: #18181b;
+  --border-subtle: rgba(24, 24, 27, 0.1);
+  --border-strong: rgba(24, 24, 27, 0.24);
+
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  /* Monochrome neutral accents */
+  --accent-blue: #27272a;
+  --accent-indigo: #3f3f46;
+  --accent-emerald: #27272a;
+  --accent-amber: #18181b;
+  --accent-rose: #3f3f46;
+  --accent-violet: #3f3f46;
+  --accent-cyan: #18181b;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.1);
+  --grid-dot: rgba(24, 24, 27, 0.09);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+code,
+pre,
+.mono {
+  font-family: var(--font-mono);
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}

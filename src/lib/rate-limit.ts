@@ -144,25 +144,27 @@ async function cleanupOldBuckets() {
  */
 export async function consumeRateLimit(key: string, policy: RateLimitPolicy): Promise<RateLimitResult> {
   try {
+    const now = new Date();
+    const windowCutoff = new Date(now.getTime() - policy.windowSeconds * 1000);
     const rows = await prisma.$queryRaw<BucketRow[]>`
       INSERT INTO "RateLimitBucket" ("key", "windowStart", "count", "updatedAt")
-      VALUES (${key}, (NOW() AT TIME ZONE 'UTC'), 1, (NOW() AT TIME ZONE 'UTC'))
+      VALUES (${key}, ${now}, 1, ${now})
       ON CONFLICT ("key") DO UPDATE SET
         "count" = CASE
-          WHEN "RateLimitBucket"."windowStart" <= (NOW() AT TIME ZONE 'UTC') - (${policy.windowSeconds}::int * INTERVAL '1 second') THEN 1
+          WHEN "RateLimitBucket"."windowStart" <= ${windowCutoff} THEN 1
           ELSE "RateLimitBucket"."count" + 1
         END,
         "windowStart" = CASE
-          WHEN "RateLimitBucket"."windowStart" <= (NOW() AT TIME ZONE 'UTC') - (${policy.windowSeconds}::int * INTERVAL '1 second') THEN (NOW() AT TIME ZONE 'UTC')
+          WHEN "RateLimitBucket"."windowStart" <= ${windowCutoff} THEN ${now}
           ELSE "RateLimitBucket"."windowStart"
         END,
-        "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+        "updatedAt" = ${now}
       RETURNING "count", "windowStart"
     `;
 
     void cleanupOldBuckets();
 
-    return buildResult(rows[0], policy);
+    return buildResult(rows[0], policy, now.getTime());
   } catch (error) {
     console.error(`[rate-limit] Failed to check "${key}", allowing the request:`, error);
     return { allowed: true, count: 0, limit: policy.limit, remaining: policy.limit, retryAfterSeconds: 0 };

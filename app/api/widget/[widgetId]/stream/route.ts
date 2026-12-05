@@ -66,17 +66,33 @@ export async function GET(request: Request, context: WidgetStreamRouteContext) {
         take: 50,
       });
       const payloads: Array<{ event: string; data: unknown }> = [];
+      let currentSession = session;
 
       if (messages.length > 0) {
         cursor = messages[messages.length - 1].createdAt;
         payloads.push({ event: "message", data: messages.map(serializeWidgetMessage) });
+
+        if (
+          session.status !== "CLOSED" &&
+          messages.some(
+            (msg) =>
+              msg.sender !== "USER" &&
+              (!session.visitorReadAt || msg.createdAt.getTime() > session.visitorReadAt.getTime()),
+          )
+        ) {
+          currentSession = await prisma.chatSession.update({
+            where: { id: session.id },
+            data: { visitorReadAt: new Date() },
+            include: { chatbot: { select: { sessionTimeoutMinutes: true } } },
+          });
+        }
       }
 
       const state = {
-        session: serializeWidgetSession(session),
+        session: serializeWidgetSession(currentSession),
         operatorsOnline: await isWorkspaceOnline(chatbot.workspaceId),
       };
-      const stateKey = `${state.session.status}|${state.session.expiresAt}|${state.operatorsOnline}`;
+      const stateKey = `${state.session.status}|${state.session.expiresAt}|${state.operatorsOnline}|${state.session.teamReadAt ?? ""}|${state.session.identityVerified}|${state.session.verificationRequired?.maskedEmail ?? ""}`;
 
       if (stateKey !== lastSessionState) {
         lastSessionState = stateKey;

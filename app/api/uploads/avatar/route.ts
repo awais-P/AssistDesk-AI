@@ -1,4 +1,4 @@
-import { requireRole } from "@/src/lib/rbac";
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { imageMimeTypes, storeUpload } from "@/src/lib/uploads";
@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   }
 
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "chatbots.manage");
 
 
   if (forbidden) {

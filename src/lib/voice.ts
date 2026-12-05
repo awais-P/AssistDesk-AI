@@ -14,6 +14,8 @@
  * nothing adds a hop. Each call is its own VOICE conversation under the same customer.
  */
 
+import { speakableText } from "./voice-text";
+
 const DEEPGRAM_API = "https://api.deepgram.com/v1";
 const DEEPGRAM_WS = "wss://api.deepgram.com/v1";
 
@@ -100,6 +102,101 @@ export async function mintVoiceToken() {
   }
 
   return { accessToken: data.access_token, expiresIn: data.expires_in ?? VOICE_TOKEN_TTL_SECONDS };
+}
+
+/**
+ * Transcribes a recorded voice note / audio buffer (e.g. WhatsApp inbound voice note)
+ * via Deepgram's pre-recorded STT endpoint. Returns null if voice is unconfigured or fails.
+ */
+export async function transcribeAudioBuffer(
+  bytes: Buffer | Uint8Array,
+  mimeType = "audio/ogg",
+): Promise<string | null> {
+  const apiKey = deepgramApiKey();
+
+  if (!apiKey || bytes.byteLength === 0) {
+    return null;
+  }
+
+  const cleanMime = mimeType.split(";")[0].trim() || "audio/ogg";
+  const params = new URLSearchParams({
+    model: voiceModels().speechToText,
+    smart_format: "true",
+  });
+
+  const response = await fetch(`${DEEPGRAM_API}/listen?${params.toString()}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Token ${apiKey}`,
+      "Content-Type": cleanMime,
+    },
+    body: new Uint8Array(bytes),
+    signal: AbortSignal.timeout(25_000),
+  });
+
+  if (!response.ok) {
+    return null;
+  }
+
+  const data = (await response.json().catch(() => null)) as {
+    results?: {
+      channels?: Array<{
+        alternatives?: Array<{ transcript?: string }>;
+      }>;
+    };
+  } | null;
+
+  const transcript =
+    data?.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() || null;
+  return transcript;
+}
+
+/**
+ * Synthesizes an outbound voice note (MP3) via Deepgram TTS so WhatsApp voice-note
+ * conversations can reply with playable audio alongside text.
+ */
+export async function synthesizeVoiceNoteBuffer(text: string): Promise<{
+  bytes: Buffer;
+  mimeType: string;
+  fileName: string;
+} | null> {
+  const apiKey = deepgramApiKey();
+  const cleanText = speakableText(text).trim().slice(0, 1800);
+
+  if (!apiKey || !cleanText) {
+    return null;
+  }
+
+  const params = new URLSearchParams({
+    model: voiceModels().textToSpeech,
+    encoding: "mp3",
+  });
+
+  const response = await fetch(`${DEEPGRAM_API}/speak?${params.toString()}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Token ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ text: cleanText }),
+    signal: AbortSignal.timeout(25_000),
+  });
+
+  if (!response.ok) {
+    return null;
+  }
+
+  const bytes = Buffer.from(await response.arrayBuffer());
+
+  if (bytes.byteLength === 0) {
+    return null;
+  }
+
+  return {
+    bytes,
+    mimeType: "audio/mpeg",
+    fileName: "reply-voice-note.mp3",
+  };
 }
 
 /**

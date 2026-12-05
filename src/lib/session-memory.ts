@@ -349,6 +349,7 @@ export async function buildCustomerContext(sessionId: string): Promise<CustomerC
       contactId: true,
       channel: true,
       visitorId: true,
+      identityVerifiedAt: true,
       contact: { select: { visitorId: true } },
     },
   });
@@ -369,15 +370,20 @@ export async function buildCustomerContext(sessionId: string): Promise<CustomerC
 /**
  * Whether the person in this session is known to be the customer. WhatsApp, Slack and
  * email identities are asserted by the provider (and replies go back to that
- * identity), a website visitor only when they use the customer's own browser. A
- * visitor who merely typed an email or phone number is not verified.
+ * identity), a website visitor when they use the customer's own browser OR verify
+ * ownership via email OTP (SEC-31).
  */
 export function isVerifiedIdentity(session: {
   channel: string;
   visitorId: string | null;
+  identityVerifiedAt?: Date | null;
   contact: { visitorId: string | null } | null;
 }) {
   if (session.channel !== "WEB_WIDGET") {
+    return true;
+  }
+
+  if (session.identityVerifiedAt) {
     return true;
   }
 

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
+import { formatAgentRuntimeLabel } from "@/src/lib/agent-config";
 import { authorizeWidgetRequest } from "@/src/lib/chatbot-widget";
+import { invalidateModelFeedbackCache } from "@/src/lib/model-feedback";
+import { createNotification } from "@/src/lib/notifications";
 import { prisma } from "@/src/lib/prisma";
 import {
   RATE_LIMITS,
@@ -8,6 +11,7 @@ import {
   hashClientIp,
   tooManyRequests,
 } from "@/src/lib/rate-limit";
+import { recordSessionEvent } from "@/src/lib/session-lifecycle";
 import { loadWidgetSession, readWidgetSessionToken } from "@/src/lib/widget-session";
 
 type WidgetFeedbackRouteContext = {
@@ -55,7 +59,7 @@ export async function POST(request: Request, context: WidgetFeedbackRouteContext
 
   const message = await prisma.chatMessage.findFirst({
     where: { id: messageId, sessionId: session.id, sender: "AI" },
-    select: { id: true },
+    select: { id: true, content: true },
   });
 
   if (!message) {
@@ -64,6 +68,7 @@ export async function POST(request: Request, context: WidgetFeedbackRouteContext
 
   if (rating === 0) {
     await prisma.messageFeedback.deleteMany({ where: { messageId } });
+    invalidateModelFeedbackCache(access.chatbot.workspaceId);
     return NextResponse.json({ rating: 0 });
   }
 
@@ -73,6 +78,73 @@ export async function POST(request: Request, context: WidgetFeedbackRouteContext
     create: { workspaceId: access.chatbot.workspaceId, messageId, sessionId: session.id, rating, comment },
     select: { rating: true, comment: true },
   });
+
+  invalidateModelFeedbackCache(access.chatbot.workspaceId);
+
+  // Module 6 FE-3: automatically flag weak AI answers for team review & re-open reviewed interactions.
+  if (rating === -1) {
+    const interaction = await prisma.aiInteraction.findUnique({
+      where: { messageId },
+      select: { id: true, question: true, model: true, agentId: true, reviewedAt: true },
+    });
+
+    if (interaction?.reviewedAt) {
+      await prisma.aiInteraction.update({
+        where: { id: interaction.id },
+        data: { reviewedAt: null, reviewedBy: null },
+        select: { id: true },
+      });
+    }
+
+    const existingFlag = await prisma.sessionEvent.findFirst({
+      where: {
+        sessionId: session.id,
+        type: "WEAK_REPLY_FLAGGED",
+        metadata: { path: ["messageId"], equals: messageId },
+      },
+      select: { id: true },
+    });
+
+    if (!existingFlag) {
+      const modelLabel = interaction?.model ? formatAgentRuntimeLabel(interaction.model) : null;
+      await recordSessionEvent({
+        workspaceId: access.chatbot.workspaceId,
+        sessionId: session.id,
+        contactId: session.contactId,
+        type: "WEAK_REPLY_FLAGGED",
+        detail: [
+          `Customer flagged an AI reply${modelLabel ? ` (${modelLabel})` : ""} as unhelpful.`,
+          comment ? `Note: "${comment}"` : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        metadata: {
+          messageId,
+          interactionId: interaction?.id ?? null,
+          model: interaction?.model ?? null,
+          comment,
+        },
+      });
+
+      const bodyParts = [
+        interaction?.question ? `Question: "${interaction.question.slice(0, 140)}"` : null,
+        comment ? `Customer note: "${comment.slice(0, 160)}"` : null,
+        modelLabel ? `Model: ${modelLabel}` : null,
+      ].filter(Boolean);
+
+      await createNotification({
+        workspaceId: access.chatbot.workspaceId,
+        type: "WEAK_AI_REPLY",
+        severity: "WARNING",
+        title: "Weak AI reply flagged by customer",
+        body:
+          bodyParts.join(" · ") ||
+          `Reply excerpt: "${message.content.slice(0, 180)}"`,
+        link: "/dashboard/analytics/improve#feedback-title",
+        dedupeMinutes: 5,
+      });
+    }
+  }
 
   return NextResponse.json(feedback);
 }

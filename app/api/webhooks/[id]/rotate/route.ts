@@ -1,8 +1,8 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { auditUser } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { serializeEndpoint } from "@/src/lib/webhook-admin";
 import { generateWebhookSecret, storeWebhookSecret } from "@/src/lib/webhooks";
 
@@ -20,7 +20,7 @@ export async function POST(request: Request, context: WebhookRotateRouteContext)
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;

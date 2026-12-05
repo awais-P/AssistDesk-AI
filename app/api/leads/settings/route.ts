@@ -1,10 +1,10 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { auditUser } from "@/src/lib/audit";
 import { isPlatformEmailConfigured } from "@/src/lib/mailer";
 import { getCurrentSession } from "@/src/lib/auth";
 import { normalizeEmail } from "@/src/lib/identity";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { encryptSecret } from "@/src/lib/secrets";
 import { SLACK_WEBHOOK_PATTERN, maskSlackUrl } from "@/src/lib/slack-webhook";
 
@@ -49,7 +49,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
   if (forbidden) {
     return forbidden;

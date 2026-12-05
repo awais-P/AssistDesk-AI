@@ -1,8 +1,63 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
+import { buildAppointmentIcs } from "@/src/lib/tools/appointments-math";
 
 type AppointmentRouteContext = { params: Promise<{ id: string }> };
+
+export async function GET(request: Request, context: AppointmentRouteContext) {
+  const session = await getCurrentSession();
+
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const appointment = await prisma.appointment.findFirst({
+    where: { id, workspaceId: session.user.workspaceId },
+    include: { workspace: { select: { name: true, supportEmail: true } } },
+  });
+
+  if (!appointment) {
+    return NextResponse.json({ error: "Appointment not found in this workspace." }, { status: 404 });
+  }
+
+  if (new URL(request.url).searchParams.get("format") === "ics") {
+    const ics = buildAppointmentIcs({
+      id: appointment.id,
+      workspaceName: appointment.workspace.name,
+      name: appointment.name,
+      email: appointment.email,
+      topic: appointment.topic,
+      startsAt: appointment.startsAt,
+      durationMinutes: appointment.durationMinutes,
+      supportEmail: appointment.workspace.supportEmail,
+    });
+
+    return new Response(ics, {
+      headers: {
+        "Content-Type": "text/calendar; charset=utf-8",
+        "Content-Disposition": `attachment; filename="appointment-${appointment.id}.ics"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  return NextResponse.json({
+    appointment: {
+      id: appointment.id,
+      name: appointment.name,
+      email: appointment.email,
+      phone: appointment.phone,
+      topic: appointment.topic,
+      startsAt: appointment.startsAt.toISOString(),
+      durationMinutes: appointment.durationMinutes,
+      status: appointment.status,
+      notes: appointment.notes,
+      reminderSentAt: appointment.reminderSentAt?.toISOString() ?? null,
+    },
+  });
+}
 
 const NEXT_STATUS: Record<string, string[]> = {
   BOOKED: ["CANCELLED", "COMPLETED"],

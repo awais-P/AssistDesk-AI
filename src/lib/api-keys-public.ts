@@ -9,6 +9,10 @@ export const API_SCOPES = [
   { key: "leads:write", label: "Create leads" },
   { key: "conversations:read", label: "Read conversations and transcripts" },
   { key: "escalations:read", label: "Read escalations" },
+  { key: "knowledge:read", label: "Read knowledge sources" },
+  { key: "knowledge:write", label: "Create, update, and delete knowledge sources" },
+  { key: "webhooks:read", label: "Read outgoing webhooks" },
+  { key: "webhooks:write", label: "Create, update, and delete outgoing webhooks" },
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number]["key"];

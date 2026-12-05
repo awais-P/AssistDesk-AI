@@ -16,20 +16,15 @@ const login = await fetch(`${BASE}/api/auth/login`, {
   body: JSON.stringify({ email: E2E.adminEmail, password: E2E.adminPassword }),
 });
 const cookie = (login.headers.get("set-cookie") || "").split(";")[0];
-// PGlite mixes up parallel queries now and then (OPS-10): retry reads that fail with a 500.
 const api = async (path, method = "GET", body) => {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const response = await fetch(`${BASE}${path}`, { method, headers: { cookie, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-    const data = await response.json().catch(() => ({}));
-    if (response.status === 500 && method === "GET") {
-      await sleep(800);
-      continue;
-    }
-    if (!response.ok) console.log(`  ! ${method} ${path} → ${response.status} ${data.error ?? ""}`);
-    return data;
-  }
-  console.log(`  ! ${method} ${path} kept failing`);
-  return {};
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { cookie, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) console.log(`  ! ${method} ${path} → ${response.status} ${data.error ?? ""}`);
+  return data;
 };
 console.log("login", login.status);
 

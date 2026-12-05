@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { type PermissionDefinition, roleHas } from "@/src/lib/permissions";
+import { ADMIN_ONLY_PERMISSIONS, type PermissionDefinition, roleHas } from "@/src/lib/permissions";
 
 type CustomRole = {
   id: string;
@@ -159,12 +159,12 @@ export function RolesWorkspace({ canManage }: { canManage: boolean }) {
           </label>
           <fieldset>
             <legend className="text-sm font-semibold text-white">Permissions</legend>
-            <p className="text-xs text-slate-500">Ticked by default: what the base level already has. Pages and actions outside this list follow the base level.</p>
+            <p className="text-xs text-slate-500">Ticked by default: what the base level already has.</p>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {permissions.map((permission) => {
                 const fromBase = roleHas(draft.baseRole, permission.key);
                 const checked = draft.granted.has(permission.key);
-                const locked = draft.baseRole !== "ADMIN" && (permission.key === "roles.manage" || permission.key === "apikeys.manage" || permission.key === "billing.manage");
+                const locked = draft.baseRole !== "ADMIN" && ADMIN_ONLY_PERMISSIONS.includes(permission.key);
                 return (
                   <label key={permission.key} htmlFor={`role-perm-${permission.key}`} className={`flex items-start gap-2.5 text-sm ${locked ? "text-slate-500" : "text-slate-200"}`}>
                     <input

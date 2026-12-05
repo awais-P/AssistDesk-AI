@@ -1,5 +1,6 @@
 import { AIMessage, type BaseMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { estimateTokenUsage, type RuntimeKnowledgeSource } from "../knowledge-runtime";
+import { DEFAULT_MANAGED_MODEL } from "../agent-config";
 import {
   type AgentLlmReply,
   type AgentRuntimeConfig,
@@ -8,7 +9,9 @@ import {
   type ReplyChannel,
   buildPrompt,
   generateAgentReply,
+  hasManagedProviderKey,
 } from "../llm-runtime";
+import { getPreferredManagedModels } from "../model-feedback";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "../prisma";
 import { BUILT_IN_BY_KEY, type ToolContext } from "../tools/builtin-tools";
@@ -166,7 +169,14 @@ export async function runAgentReply(input: AgentReplyInput): Promise<AgentReplyR
 
   // A confirmed action already ran: don't force another tool.
   const forcedTool = confirmation.state === "EXECUTED" ? null : forcedToolFor(matched);
-  const models = input.models ?? buildModelChain(agent);
+  const preferredManagedModels =
+    !input.models && (agent.provider === "Default" || hasManagedProviderKey())
+      ? await getPreferredManagedModels(
+          agent.provider === "Default" ? agent.model : DEFAULT_MANAGED_MODEL,
+          { workspaceId },
+        )
+      : undefined;
+  const models = input.models ?? buildModelChain(agent, preferredManagedModels);
   let graph: GraphResult | null = null;
   let graphError: string | null = null;
 
@@ -222,6 +232,7 @@ export async function runAgentReply(input: AgentReplyInput): Promise<AgentReplyR
       channel: input.channel,
       memory: input.memory,
       stream: input.stream,
+      workspaceId,
     });
     reply = plain.reply;
     usedFallback = plain.usedFallback;

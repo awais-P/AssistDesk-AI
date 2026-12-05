@@ -13,9 +13,9 @@ import {
   currentModel,
   providerRequestOptions,
   clampAgentNumber,
-  getManagedFallbackModels,
 } from "./agent-config";
 import { decryptSecret } from "./secrets";
+import { getPreferredManagedModels } from "./model-feedback";
 import { cleanModelError, recordModelFailure, withoutGoneModels } from "./model-health";
 import {
   FIRST_TOKEN_TIMEOUT_MS,
@@ -561,13 +561,14 @@ export function hasManagedProviderKey() {
   );
 }
 
-async function callManagedChain(model: string, prompt: ChatPrompt, stream?: ReplyStream) {
+async function callManagedChain(model: string, prompt: ChatPrompt, stream?: ReplyStream, workspaceId?: string) {
   const deadline = Date.now() + MANAGED_CHAIN_BUDGET_MS;
   const errors: string[] = [];
 
   // Only models this server has a key for: otherwise, when every keyed model is cooling
   // down, the "never empty" rule would keep only keyless ones and nothing would be called.
-  const usable = getManagedFallbackModels(model).filter((candidate) => resolveManagedModel(candidate).apiKey);
+  const ranked = await getPreferredManagedModels(model, { workspaceId });
+  const usable = ranked.filter((candidate) => resolveManagedModel(candidate).apiKey);
 
   for (const candidate of withoutGoneModels(usable, (item) => item)) {
     const resolved = resolveManagedModel(candidate);
@@ -620,6 +621,7 @@ export async function generateAgentReply({
   channel = "WEB_WIDGET",
   memory,
   stream,
+  workspaceId,
 }: {
   agent: AgentRuntimeConfig;
   question: string;
@@ -629,6 +631,8 @@ export async function generateAgentReply({
   memory?: ConversationMemory;
   /** Receives the reply while it is written (website chat and Playground). */
   stream?: ReplyStream;
+  /** Used to prefer managed models with stronger customer 👍/👎 ratings. */
+  workspaceId?: string;
 }): Promise<AgentLlmReply> {
   const startedAt = Date.now();
   const { prompt, grounded } = await buildPrompt({
@@ -656,7 +660,7 @@ export async function generateAgentReply({
     let result: ProviderResult & { modelUsed: string };
 
     if (agent.provider === "Default") {
-      result = await callManagedChain(agent.model, prompt, stream);
+      result = await callManagedChain(agent.model, prompt, stream, workspaceId);
     } else {
       const apiKey = decryptSecret(agent.apiKey);
 

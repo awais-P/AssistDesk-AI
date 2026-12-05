@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { ToolsWorkspace } from "@/src/components/dashboard/tools/tools-workspace";
 import { getCurrentSession } from "@/src/lib/auth";
-import { hasRole } from "@/src/lib/rbac";
+import { can } from "@/src/lib/permissions";
 
 /** Module 2 FE-3: the actions AI agents can take (built-in and custom HTTP tools). */
 export default async function ToolsPage() {
@@ -11,7 +11,7 @@ export default async function ToolsPage() {
     redirect("/login");
   }
 
-  if (!hasRole(session.user.role, "MANAGER")) {
+  if (!can(session.user, "agents.manage")) {
     return (
       <div className="px-5 py-4 md:px-6">
         <h1 className="heading-font text-[2.05rem] font-bold leading-none text-white">Tools</h1>

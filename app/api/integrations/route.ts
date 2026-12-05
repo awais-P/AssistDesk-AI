@@ -1,4 +1,5 @@
-import { hasRole, requireRole } from "@/src/lib/rbac";
+import { can } from "@/src/lib/permissions";
+import { requirePermission } from "@/src/lib/access";
 import { auditUser } from "@/src/lib/audit";
 import { createNotification } from "@/src/lib/notifications";
 import { NextResponse } from "next/server";
@@ -157,7 +158,7 @@ export async function GET() {
     },
   });
 
-  const includeSecrets = hasRole(session.user.role, "ADMIN");
+  const includeSecrets = can(session.user, "integrations.manage");
   return NextResponse.json({
     integrations: integrations.map((integration) =>
       serializeIntegration(integration, { includeSecrets }),
@@ -173,7 +174,7 @@ export async function POST(request: Request) {
   }
 
 
-  const forbidden = requireRole(session.user, "ADMIN");
+  const forbidden = requirePermission(session.user, "integrations.manage");
 
 
   if (forbidden) {

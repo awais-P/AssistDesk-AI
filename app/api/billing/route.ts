@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
-import { billingMode, effectivePlan, loadUsage } from "@/src/lib/billing";
+import { billingMode, effectivePlan, loadUsage, usagePeriodStart } from "@/src/lib/billing";
 import { PLANS, PLAN_BY_KEY } from "@/src/lib/billing-plans";
 import { can } from "@/src/lib/permissions";
 import { prisma } from "@/src/lib/prisma";
@@ -18,7 +18,7 @@ export async function GET() {
   const { workspaceId } = session.user;
   const subscription = await prisma.subscription.findUnique({ where: { workspaceId } });
   const effective = effectivePlan(subscription);
-  const usage = await loadUsage(workspaceId);
+  const usage = await loadUsage(workspaceId, usagePeriodStart(subscription));
   const invoices = await prisma.invoice.findMany({ where: { workspaceId }, orderBy: { createdAt: "desc" }, take: 24 });
   const events = await prisma.billingEvent.findMany({ where: { workspaceId }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, type: true, summary: true, createdAt: true, provider: true } });
 

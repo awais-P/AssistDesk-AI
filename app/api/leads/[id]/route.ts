@@ -1,3 +1,4 @@
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import { auditUser } from "@/src/lib/audit";
 import type { LeadStatus } from "@/app/generated/prisma/client";
@@ -7,7 +8,6 @@ import { LEAD_STATUSES } from "@/src/lib/lead-form";
 import { loadLeadDetail } from "@/src/lib/lead-detail";
 import { type LeadPatch, updateLead } from "@/src/lib/leads";
 import { prisma } from "@/src/lib/prisma";
-import { requireRole } from "@/src/lib/rbac";
 import { enqueueWebhookEvent } from "@/src/lib/webhooks";
 
 type LeadRouteContext = {
@@ -137,7 +137,7 @@ export async function DELETE(request: Request, context: LeadRouteContext) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "contacts.manage");
 
   if (forbidden) {
     return forbidden;

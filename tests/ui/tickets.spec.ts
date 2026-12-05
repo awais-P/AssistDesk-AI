@@ -49,8 +49,14 @@ test.describe("Tickets (FR-5)", () => {
     expect(after).toBeLessThan(before);
   });
 
-  test("UI-TKT-05 the view switches between grid and list - FR-5.4", async ({ page }) => {
+  test("UI-TKT-05 the view switches between grid and list and toggles the advanced filters panel - FR-5.4", async ({ page }) => {
     await openDashboardPage(page, "/dashboard/tickets", "Tickets");
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const panel = page.getByRole("region", { name: "Advanced filters" });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByLabel("Channel")).toBeVisible();
+    await expect(panel.getByLabel("Assignee")).toBeVisible();
+
     const grid = page.getByRole("button", { name: /^grid$/i });
     const list = page.getByRole("button", { name: /^list$/i });
     await grid.click();

@@ -1,5 +1,6 @@
 import type { AgentTool, Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "../prisma";
+import { loadSalesTicketToolParameters } from "../sales-ticket-settings";
 import { BUILT_IN_BY_KEY, BUILT_IN_TOOLS, type BuiltInDefinition, type ToolContext, ToolError } from "./builtin-tools";
 import { type HttpToolConfig, executeHttpTool } from "./http-tool";
 import {
@@ -61,7 +62,10 @@ export async function ensureBuiltInTools(workspaceId: string) {
   }
 }
 
-export function toRuntimeTool(row: AgentTool): RuntimeTool | null {
+export function toRuntimeTool(
+  row: AgentTool,
+  options?: { salesTicketParameters?: ToolParameter[] },
+): RuntimeTool | null {
   if (row.type === "BUILT_IN") {
     const builtIn = row.builtInKey ? BUILT_IN_BY_KEY.get(row.builtInKey) : undefined;
 
@@ -69,14 +73,19 @@ export function toRuntimeTool(row: AgentTool): RuntimeTool | null {
       return null;
     }
 
+    const parameters =
+      row.builtInKey === "create_sales_ticket" && options?.salesTicketParameters
+        ? options.salesTicketParameters
+        : builtIn.parameters;
+
     return {
       id: row.id,
       key: row.key,
       name: row.name || builtIn.name,
       description: row.description?.trim() || builtIn.description,
       type: "BUILT_IN",
-      // Parameters of built-ins always come from the code.
-      parameters: builtIn.parameters,
+      // Parameters of built-ins always come from the code + workspace custom sales fields.
+      parameters,
       requiresConfirmation: row.requiresConfirmation,
       effect: builtIn.effect,
       builtIn,
@@ -132,12 +141,18 @@ export async function loadAgentToolset(workspaceId: string, agentId: string) {
   const shopifyConnected = agent.toolBindings.some((binding) => binding.tool.builtInKey === "shopify_order_status")
     ? (await prisma.connector.count({ where: { workspaceId, provider: "SHOPIFY", status: "CONNECTED" } })) > 0
     : false;
+  const hasSalesTicketTool = agent.toolBindings.some(
+    (binding) => binding.tool.isEnabled && binding.tool.builtInKey === "create_sales_ticket",
+  );
+  const salesTicketParameters = hasSalesTicketTool
+    ? await loadSalesTicketToolParameters(workspaceId)
+    : undefined;
   const tools = agent.toolBindings
     .map((binding) => binding.tool)
     .filter((tool) => tool.isEnabled)
     // Module 11: the Shopify action only exists while a store is connected.
     .filter((tool) => tool.builtInKey !== "shopify_order_status" || shopifyConnected)
-    .map(toRuntimeTool)
+    .map((tool) => toRuntimeTool(tool, { salesTicketParameters }))
     .filter((tool): tool is RuntimeTool => Boolean(tool));
 
   return {
@@ -366,7 +381,11 @@ export async function resolvePendingConfirmation({
     return { state: "CANCELLED", summary, toolName: pending.toolName, executionId: pending.id };
   }
 
-  const tool = toRuntimeTool(pending.tool);
+  const salesTicketParameters =
+    pending.tool.builtInKey === "create_sales_ticket"
+      ? await loadSalesTicketToolParameters(ctx.workspaceId)
+      : undefined;
+  const tool = toRuntimeTool(pending.tool, { salesTicketParameters });
 
   if (!tool || !pending.tool.isEnabled) {
     await prisma.toolExecution.update({ where: { id: pending.id }, data: { status: "CANCELLED", resolvedAt: new Date(), error: "The tool is disabled." } });
@@ -413,7 +432,11 @@ export async function expireStaleConfirmations(now = new Date()) {
 
 /** Admin "Test tool": runs once for real (reads and writes) and logs it as TEST. */
 export async function testTool(workspaceId: string, row: AgentTool, rawInput: unknown, actor: { id: string }) {
-  const tool = toRuntimeTool(row);
+  const salesTicketParameters =
+    row.builtInKey === "create_sales_ticket"
+      ? await loadSalesTicketToolParameters(workspaceId)
+      : undefined;
+  const tool = toRuntimeTool(row, { salesTicketParameters });
 
   if (!tool) {
     return { ok: false as const, error: "This tool is not fully configured." };

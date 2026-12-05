@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/src/lib/auth";
+import { can } from "@/src/lib/permissions";
 import { DashboardSidebar } from "@/src/components/dashboard/dashboard-sidebar";
 import { PresenceHeartbeat } from "@/src/components/dashboard/presence-heartbeat";
 import { QueryProvider } from "@/src/components/providers/query-provider";
@@ -30,6 +31,12 @@ export default async function DashboardLayout({
     redirect(`/verify-email?pending=true&email=${encodeURIComponent(session.user.email)}`);
   }
 
+  const hiddenSections: string[] = [];
+
+  if (!can(session.user, "team.manage")) {
+    hiddenSections.push("users");
+  }
+
   return (
     <div className="min-h-screen bg-black text-white">
       <PresenceHeartbeat />
@@ -41,7 +48,9 @@ export default async function DashboardLayout({
                 fullName: session.user.fullName,
                 email: session.user.email,
                 role: session.user.role,
+                avatarUrl: session.user.avatarUrl,
               }}
+              hiddenSections={hiddenSections}
             />
             <main className="min-w-0 bg-black">
               {session.user.mustChangePassword ? (

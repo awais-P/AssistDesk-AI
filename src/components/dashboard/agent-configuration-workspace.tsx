@@ -72,9 +72,31 @@ type KnowledgeSourceItem = {
   sourceUrl: string | null;
   fileName: string | null;
   rawText: string | null;
+  crawlMode?: string | null;
+  maxPages?: number | null;
   pageCount: number;
   processingError: string | null;
   lastSyncedAt: string | null;
+};
+
+type TeamMemberOption = {
+  id: string;
+  fullName: string;
+  email: string;
+  username: string | null;
+  role: string;
+};
+
+type WorkspaceSourceOption = {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+  agentId: string | null;
+  agent: {
+    id: string;
+    name: string;
+  } | null;
 };
 
 type SourceModalType = "TEXT" | "URL" | "FILE";
@@ -94,6 +116,8 @@ type AgentConfigurationWorkspaceProps = {
     tokens: number;
   };
   initialSources: KnowledgeSourceItem[];
+  workspaceSources?: WorkspaceSourceOption[];
+  teamMembers?: TeamMemberOption[];
   initialAutomations: Array<{
     id: string;
     key: string;
@@ -209,6 +233,15 @@ const documentationLinks = [
     action: "chatbots" as const,
   },
 ];
+
+function parseDurationDraft(value: string) {
+  const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*(d|day|days|h|hr|hrs|hour|hours)\b/i);
+  if (!match) {
+    return { amount: "24", unit: "hours" as const };
+  }
+  const unit = match[2].toLowerCase().startsWith("d") ? ("days" as const) : ("hours" as const);
+  return { amount: match[1], unit };
+}
 
 function buildSourceTitle(type: "TEXT" | "URL", value: string) {
   if (type === "URL") {
@@ -594,6 +627,8 @@ export function AgentConfigurationWorkspace({
   initialAgent,
   usage: initialUsage,
   initialSources,
+  workspaceSources = [],
+  teamMembers = [],
   initialAutomations,
   initialTab = "overview",
 }: AgentConfigurationWorkspaceProps) {
@@ -611,15 +646,21 @@ export function AgentConfigurationWorkspace({
   );
   const [usage, setUsage] = useState(initialUsage);
   const [sources, setSources] = useState(initialSources);
+  const [workspaceSourceList, setWorkspaceSourceList] = useState<WorkspaceSourceOption[]>(workspaceSources);
   const [sourceMenuId, setSourceMenuId] = useState("");
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
-  const [sourceModalTab, setSourceModalTab] = useState<"add" | "test">("add");
+  const [sourceModalTab, setSourceModalTab] = useState<"add" | "existing" | "test">("add");
+  const [editingSourceId, setEditingSourceId] = useState<string | null>(null);
+  const [editingFileName, setEditingFileName] = useState<string | null>(null);
+  const [sourceTitle, setSourceTitle] = useState("");
   const [sourceType, setSourceType] = useState<SourceModalType>("TEXT");
   const [textContent, setTextContent] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [crawlMode, setCrawlMode] = useState<CrawlMode>("SINGLE");
   const [maxPages, setMaxPages] = useState(DEFAULT_CRAWL_PAGES);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [assigningSourceId, setAssigningSourceId] = useState("");
+  const [unlinkingSourceId, setUnlinkingSourceId] = useState("");
   const [testUrl, setTestUrl] = useState("");
   const [testResult, setTestResult] = useState<UrlTestResult | null>(null);
   const [isTestingUrl, setIsTestingUrl] = useState(false);
@@ -740,6 +781,9 @@ export function AgentConfigurationWorkspace({
   function resetSourceModal() {
     setSourceModalOpen(false);
     setSourceModalTab("add");
+    setEditingSourceId(null);
+    setEditingFileName(null);
+    setSourceTitle("");
     setSourceType("TEXT");
     setTextContent("");
     setSourceUrl("");
@@ -749,6 +793,27 @@ export function AgentConfigurationWorkspace({
     setTestUrl("");
     setTestResult(null);
     setSourceError("");
+  }
+
+  function openEditSourceModal(source: KnowledgeSourceItem) {
+    setSourceMenuId("");
+    setSourceSuccess("");
+    setSourceError("");
+    setEditingSourceId(source.id);
+    setEditingFileName(source.fileName);
+    setSourceTitle(source.title);
+    setSourceType(source.type);
+    setTextContent(source.rawText ?? "");
+    setSourceUrl(source.sourceUrl ?? "");
+    setCrawlMode(source.crawlMode === "CRAWL" ? "CRAWL" : "SINGLE");
+    setMaxPages(
+      typeof source.maxPages === "number" && source.maxPages >= 2
+        ? source.maxPages
+        : DEFAULT_CRAWL_PAGES,
+    );
+    setSelectedFile(null);
+    setSourceModalTab("add");
+    setSourceModalOpen(true);
   }
 
   function handleFileSelected(file: File | null) {
@@ -835,14 +900,23 @@ export function AgentConfigurationWorkspace({
       return;
     }
 
+    if (sourceModalTab === "existing") {
+      return;
+    }
+
+    if (editingSourceId && !sourceTitle.trim()) {
+      setSourceError("Give this knowledge source a title.");
+      return;
+    }
+
     if (sourceType === "TEXT" && !textContent.trim()) {
-      setSourceError("Paste some text content before adding this source.");
+      setSourceError("Paste some text content before saving this source.");
       return;
     }
 
     if (sourceType === "URL") {
       try {
-        new URL(sourceUrl);
+        new URL(sourceUrl.trim());
       } catch {
         setSourceError("Enter a full website URL, for example https://example.com/docs.");
         return;
@@ -857,7 +931,7 @@ export function AgentConfigurationWorkspace({
       }
     }
 
-    if (sourceType === "FILE" && !selectedFile) {
+    if (!editingSourceId && sourceType === "FILE" && !selectedFile) {
       setSourceError("Choose a file to upload first.");
       return;
     }
@@ -866,10 +940,42 @@ export function AgentConfigurationWorkspace({
 
     try {
       let response: Response;
+      const resolvedTitle =
+        sourceTitle.trim() ||
+        (sourceType === "FILE" && selectedFile
+          ? selectedFile.name
+          : buildSourceTitle(sourceType === "URL" ? "URL" : "TEXT", sourceType === "URL" ? sourceUrl : textContent));
 
-      if (sourceType === "FILE" && selectedFile) {
+      if (editingSourceId) {
+        if (sourceType === "FILE" && selectedFile) {
+          const formData = new FormData();
+          formData.set("title", resolvedTitle);
+          formData.set("file", selectedFile);
+
+          response = await fetch(`/api/knowledge-sources/${editingSourceId}`, {
+            method: "PATCH",
+            body: formData,
+          });
+        } else {
+          const patchPayload: Record<string, unknown> = { title: resolvedTitle };
+
+          if (sourceType === "TEXT") {
+            patchPayload.rawText = textContent;
+          } else if (sourceType === "URL") {
+            patchPayload.sourceUrl = sourceUrl.trim();
+            patchPayload.crawlMode = crawlMode;
+            patchPayload.maxPages = crawlMode === "CRAWL" ? maxPages : 1;
+          }
+
+          response = await fetch(`/api/knowledge-sources/${editingSourceId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patchPayload),
+          });
+        }
+      } else if (sourceType === "FILE" && selectedFile) {
         const formData = new FormData();
-        formData.set("title", selectedFile.name);
+        formData.set("title", resolvedTitle);
         formData.set("type", "FILE");
         formData.set("agentId", agent.id);
         formData.set("file", selectedFile);
@@ -882,15 +988,15 @@ export function AgentConfigurationWorkspace({
         const payload =
           sourceType === "TEXT"
             ? {
-                title: buildSourceTitle("TEXT", textContent),
+                title: resolvedTitle,
                 type: "TEXT",
                 rawText: textContent,
                 agentId: agent.id,
               }
             : {
-                title: buildSourceTitle("URL", sourceUrl),
+                title: resolvedTitle,
                 type: "URL",
-                sourceUrl,
+                sourceUrl: sourceUrl.trim(),
                 crawlMode,
                 maxPages: crawlMode === "CRAWL" ? maxPages : 1,
                 agentId: agent.id,
@@ -912,26 +1018,136 @@ export function AgentConfigurationWorkspace({
 
       if (!response.ok || !data.knowledgeSource) {
         setSourceError(
-          data.error ?? "Unable to add the knowledge source. Check the details and try again.",
+          data.error ?? "Unable to save the knowledge source. Check the details and try again.",
         );
         return;
       }
 
-      const createdSource = toSourceItem(data.knowledgeSource);
+      const savedSource = toSourceItem(data.knowledgeSource);
 
-      setSources((current) => [createdSource, ...current]);
-      setSourceSuccess(
-        isIndexingStatus(createdSource.status)
-          ? "Source added and queued for indexing. It will show Trained when ready."
-          : "Knowledge source added successfully.",
-      );
+      if (editingSourceId) {
+        setSources((current) =>
+          current.map((item) => (item.id === savedSource.id ? savedSource : item)),
+        );
+        setWorkspaceSourceList((current) =>
+          current.map((item) =>
+            item.id === savedSource.id
+              ? { ...item, title: savedSource.title, status: savedSource.status }
+              : item,
+          ),
+        );
+        setSourceSuccess(
+          isIndexingStatus(savedSource.status)
+            ? "Source updated and queued for re-indexing."
+            : "Knowledge source updated.",
+        );
+      } else {
+        setSources((current) => [savedSource, ...current]);
+        setWorkspaceSourceList((current) => [
+          {
+            id: savedSource.id,
+            title: savedSource.title,
+            type: savedSource.type,
+            status: savedSource.status,
+            agentId: agent.id,
+            agent: { id: agent.id, name: agent.name },
+          },
+          ...current,
+        ]);
+        setSourceSuccess(
+          isIndexingStatus(savedSource.status)
+            ? "Source added and queued for indexing. It will show Trained when ready."
+            : "Knowledge source added successfully.",
+        );
+      }
+
       resetSourceModal();
     } catch {
       setSourceError(
-        "Something went wrong while adding the source. Check your connection and try again.",
+        "Something went wrong while saving the source. Check your connection and try again.",
       );
     } finally {
       setIsSubmittingSource(false);
+    }
+  }
+
+  async function handleAssignExistingSource(sourceId: string) {
+    if (assigningSourceId) {
+      return;
+    }
+
+    setSourceError("");
+    setSourceSuccess("");
+    setAssigningSourceId(sourceId);
+
+    try {
+      const response = await fetch(`/api/knowledge-sources/${sourceId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId: agent.id }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        knowledgeSource?: KnowledgeSourceItem;
+      };
+
+      if (!response.ok || !data.knowledgeSource) {
+        setSourceError(data.error ?? "Unable to attach that knowledge source.");
+        return;
+      }
+
+      const attached = toSourceItem(data.knowledgeSource);
+      setSources((current) => [attached, ...current.filter((item) => item.id !== attached.id)]);
+      setWorkspaceSourceList((current) =>
+        current.map((item) =>
+          item.id === attached.id
+            ? { ...item, agentId: agent.id, agent: { id: agent.id, name: agent.name } }
+            : item,
+        ),
+      );
+      setSourceSuccess(`Attached "${attached.title}" to this agent.`);
+      resetSourceModal();
+    } catch {
+      setSourceError("Unable to reach the server to attach this source.");
+    } finally {
+      setAssigningSourceId("");
+    }
+  }
+
+  async function handleUnlinkSource(sourceId: string) {
+    if (unlinkingSourceId) {
+      return;
+    }
+
+    setSourceMenuId("");
+    setSourceError("");
+    setSourceSuccess("");
+    setUnlinkingSourceId(sourceId);
+
+    try {
+      const response = await fetch(`/api/knowledge-sources/${sourceId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId: null }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+
+      if (!response.ok) {
+        setSourceError(data.error ?? "Unable to detach this source right now.");
+        return;
+      }
+
+      setSources((current) => current.filter((item) => item.id !== sourceId));
+      setWorkspaceSourceList((current) =>
+        current.map((item) =>
+          item.id === sourceId ? { ...item, agentId: null, agent: null } : item,
+        ),
+      );
+      setSourceSuccess("Source detached from this agent. It remains available in your Knowledge Base.");
+    } catch {
+      setSourceError("Unable to reach the server to detach this source.");
+    } finally {
+      setUnlinkingSourceId("");
     }
   }
 
@@ -1691,9 +1907,24 @@ export function AgentConfigurationWorkspace({
 
                 {sourceMenuId === source.id ? (
                   <div
-                    className="absolute right-0 top-11 z-20 min-w-[140px] rounded-xl border border-white/10 bg-[#0f0f0f] p-1.5 shadow-[0_14px_32px_rgba(0,0,0,0.45)]"
+                    className="absolute right-0 top-11 z-20 min-w-[168px] rounded-xl border border-white/10 bg-[#0f0f0f] p-1.5 shadow-[0_14px_32px_rgba(0,0,0,0.45)]"
                     onClick={(event) => event.stopPropagation()}
                   >
+                    <button
+                      type="button"
+                      onClick={() => openEditSourceModal(source)}
+                      className="block w-full rounded-lg px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-white/10"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={unlinkingSourceId === source.id}
+                      onClick={() => void handleUnlinkSource(source.id)}
+                      className="block w-full rounded-lg px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-60"
+                    >
+                      {unlinkingSourceId === source.id ? "Detaching..." : "Detach from agent"}
+                    </button>
                     <button
                       type="button"
                       disabled={deletingSourceId === source.id}
@@ -1739,7 +1970,7 @@ export function AgentConfigurationWorkspace({
                 id="add-source-title"
                 className="text-[2rem] font-semibold text-white"
               >
-                Add Knowledge Source
+                {editingSourceId ? "Edit Knowledge Source" : "Add Knowledge Source"}
               </h2>
             </div>
             <button
@@ -1752,31 +1983,39 @@ export function AgentConfigurationWorkspace({
             </button>
           </div>
 
-          <div className="mt-5 grid gap-2 rounded-xl bg-[#121212] p-1 sm:grid-cols-2">
-            {(["add", "test"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => {
-                  setSourceModalTab(item);
-                  setSourceError("");
-                  setTestResult(null);
-                }}
-                className={`rounded-lg px-4 py-3 text-sm font-semibold transition ${
-                  sourceModalTab === item
-                    ? "bg-white text-[#050505]"
-                    : "text-slate-300 hover:bg-white/5"
-                }`}
-              >
-                {item === "add" ? "+ Add" : "Test URL"}
-              </button>
-            ))}
-          </div>
+          {!editingSourceId ? (
+            <div className="mt-5 grid gap-2 rounded-xl bg-[#121212] p-1 sm:grid-cols-3">
+              {(["add", "existing", "test"] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => {
+                    setSourceModalTab(item);
+                    setSourceError("");
+                    setTestResult(null);
+                  }}
+                  className={`rounded-lg px-4 py-3 text-sm font-semibold transition ${
+                    sourceModalTab === item
+                      ? "bg-white text-[#050505]"
+                      : "text-slate-300 hover:bg-white/5"
+                  }`}
+                >
+                  {item === "add"
+                    ? "+ Add New"
+                    : item === "existing"
+                      ? "Attach Existing"
+                      : "Test URL"}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           {sourceModalTab === "add" ? (
             <div className="mt-6">
-              <p className="text-lg font-semibold text-white">Source Type</p>
-              <div className="mt-4 grid gap-4 md:grid-cols-3">
+              {!editingSourceId ? (
+                <>
+                  <p className="text-lg font-semibold text-white">Source Type</p>
+                  <div className="mt-4 grid gap-4 md:grid-cols-3">
                 <SourceTypeCard
                   active={sourceType === "TEXT"}
                   title="Text"
@@ -1846,6 +2085,25 @@ export function AgentConfigurationWorkspace({
                       <path d="m9.5 13.5 2.5-2.5 2.5 2.5" />
                     </svg>
                   }
+                />
+              </div>
+                </>
+              ) : null}
+
+              <div className={editingSourceId ? "" : "mt-6"}>
+                <label
+                  htmlFor="agent-source-title"
+                  className="mb-2 block text-sm font-medium text-slate-300"
+                >
+                  Title {editingSourceId ? "" : "(optional)"}
+                </label>
+                <input
+                  id="agent-source-title"
+                  type="text"
+                  value={sourceTitle}
+                  onChange={(event) => setSourceTitle(event.target.value)}
+                  placeholder="Leave blank to auto-name from content"
+                  className="h-11 w-full rounded-xl border border-white/10 bg-[#121212] px-4 text-sm text-white outline-none transition focus:border-white"
                 />
               </div>
 
@@ -1967,7 +2225,7 @@ export function AgentConfigurationWorkspace({
               {sourceType === "FILE" ? (
                 <div className="mt-6">
                   <p className="mb-3 text-sm font-medium text-slate-300">
-                    Upload file
+                    {editingSourceId ? "Replace file (optional)" : "Upload file"}
                   </p>
                   <KnowledgeFileDropZone
                     id="agent-source-file"
@@ -1975,8 +2233,57 @@ export function AgentConfigurationWorkspace({
                     disabled={isSubmittingSource}
                     onFileSelected={handleFileSelected}
                   />
+                  {editingSourceId && editingFileName && !selectedFile ? (
+                    <p className="mt-2 text-xs text-slate-500">
+                      Current file: {editingFileName}. Leave empty to keep it.
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
+            </div>
+          ) : sourceModalTab === "existing" ? (
+            <div className="mt-6 space-y-3">
+              <p className="text-sm text-slate-400">
+                Attach a source you already added in Knowledge Base so this agent can search it.
+              </p>
+              {workspaceSourceList.filter((item) => item.agentId !== agent.id).length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/10 bg-[#0c0c0c] px-4 py-8 text-center text-sm text-slate-400">
+                  No other sources found in your workspace Knowledge Base.
+                </div>
+              ) : (
+                <div className="max-h-[340px] space-y-2.5 overflow-y-auto pr-1">
+                  {workspaceSourceList
+                    .filter((item) => item.agentId !== agent.id)
+                    .map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#111111] px-4 py-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-white">
+                            {item.title}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            {item.type} · {formatSourceStatus(item.status)} ·{" "}
+                            {item.agent ? `Currently on ${item.agent.name}` : "Unassigned"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(assigningSourceId)}
+                          onClick={() => void handleAssignExistingSource(item.id)}
+                          className="pressable shrink-0 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] transition hover:bg-neutral-200 disabled:bg-neutral-400"
+                        >
+                          {assigningSourceId === item.id
+                            ? "Attaching..."
+                            : item.agent
+                              ? "Move to agent"
+                              : "Attach"}
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           ) : (
             <div className="mt-6">
@@ -2070,24 +2377,30 @@ export function AgentConfigurationWorkspace({
               onClick={resetSourceModal}
               className="pressable inline-flex items-center justify-center rounded-lg border border-white/10 bg-[#111111] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#1a1a1a]"
             >
-              Cancel
+              {sourceModalTab === "existing" ? "Close" : "Cancel"}
             </button>
-            <button
-              type="button"
-              disabled={isSubmittingSource || isTestingUrl}
-              onClick={() => void handleAddSource()}
-              className="pressable inline-flex items-center justify-center rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-[#050505] transition hover:bg-neutral-200 disabled:bg-neutral-400"
-            >
-              {sourceModalTab === "test"
-                ? isTestingUrl
-                  ? "Testing..."
-                  : "Run Test"
-                : isSubmittingSource
-                  ? sourceType === "FILE"
-                    ? "Uploading..."
-                    : "Adding..."
-                  : "Add Source"}
-            </button>
+            {sourceModalTab !== "existing" ? (
+              <button
+                type="button"
+                disabled={isSubmittingSource || isTestingUrl}
+                onClick={() => void handleAddSource()}
+                className="pressable inline-flex items-center justify-center rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-[#050505] transition hover:bg-neutral-200 disabled:bg-neutral-400"
+              >
+                {sourceModalTab === "test"
+                  ? isTestingUrl
+                    ? "Testing..."
+                    : "Run Test"
+                  : isSubmittingSource
+                    ? editingSourceId
+                      ? "Saving..."
+                      : sourceType === "FILE"
+                        ? "Uploading..."
+                        : "Adding..."
+                    : editingSourceId
+                      ? "Save Changes"
+                      : "Add Source"}
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -2254,19 +2567,132 @@ export function AgentConfigurationWorkspace({
               >
                 {automationConfigHelp[automationDrawerItem?.key ?? ""]?.label ?? "Summary / Config Note"}
               </label>
-              <textarea
-                id="automation-config-note"
-                value={automationDraftDetail}
-                onChange={(event) => setAutomationDraftDetail(event.target.value)}
-                placeholder={automationConfigHelp[automationDrawerItem?.key ?? ""]?.placeholder ?? "Example: After 24h of inactivity"}
-                aria-describedby="automation-config-help"
-                className="min-h-[160px] w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm leading-6 text-white outline-none transition focus:border-white"
-              />
+
+              {automationDrawerItem?.key === "assign-to" ? (
+                <div className="space-y-3">
+                  <select
+                    id="automation-config-note"
+                    value={
+                      teamMembers.find((member) => {
+                        const draft = automationDraftDetail.trim().toLowerCase();
+                        return (
+                          Boolean(draft) &&
+                          (member.id === automationDraftDetail.trim() ||
+                            member.email.toLowerCase() === draft ||
+                            member.fullName.toLowerCase() === draft ||
+                            (member.username ? member.username.toLowerCase() === draft : false))
+                        );
+                      })?.email ?? ""
+                    }
+                    onChange={(event) => setAutomationDraftDetail(event.target.value)}
+                    aria-describedby="automation-config-help"
+                    className="h-11 w-full rounded-xl border border-white/10 bg-[#111111] px-4 text-sm text-white outline-none transition focus:border-white"
+                  >
+                    <option value="">Unassigned (no automatic assignee)</option>
+                    {teamMembers.map((member) => (
+                      <option key={member.id} value={member.email}>
+                        {member.fullName} ({member.email})
+                      </option>
+                    ))}
+                  </select>
+                  {automationDraftDetail.trim() &&
+                  !teamMembers.some((member) => {
+                    const draft = automationDraftDetail.trim().toLowerCase();
+                    return (
+                      member.id === automationDraftDetail.trim() ||
+                      member.email.toLowerCase() === draft ||
+                      member.fullName.toLowerCase() === draft ||
+                      (member.username ? member.username.toLowerCase() === draft : false)
+                    );
+                  }) ? (
+                    <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                      Stored value &ldquo;{automationDraftDetail.trim()}&rdquo; does not match an active workspace member. Choose one above before saving.
+                    </p>
+                  ) : null}
+                  {teamMembers.length === 0 ? (
+                    <p className="text-xs text-amber-200">
+                      No active team members found in this workspace yet.
+                    </p>
+                  ) : null}
+                </div>
+              ) : automationDrawerItem?.key === "ai-follow-up" ||
+                automationDrawerItem?.key === "close-ticket" ? (
+                <div className="space-y-3">
+                  {(() => {
+                    const parsed = parseDurationDraft(automationDraftDetail);
+                    return (
+                      <div className="flex gap-2">
+                        <input
+                          id="automation-config-note"
+                          type="number"
+                          min={1}
+                          max={720}
+                          value={parsed.amount}
+                          onChange={(event) => {
+                            const amount = event.target.value.trim() || "1";
+                            setAutomationDraftDetail(`${amount} ${parsed.unit}`);
+                          }}
+                          aria-describedby="automation-config-help"
+                          className="h-11 w-28 rounded-xl border border-white/10 bg-[#111111] px-4 text-sm text-white outline-none transition focus:border-white"
+                        />
+                        <select
+                          aria-label="Inactivity unit"
+                          value={parsed.unit}
+                          onChange={(event) =>
+                            setAutomationDraftDetail(
+                              `${parsed.amount} ${event.target.value === "days" ? "days" : "hours"}`,
+                            )
+                          }
+                          className="h-11 flex-1 rounded-xl border border-white/10 bg-[#111111] px-4 text-sm text-white outline-none transition focus:border-white"
+                        >
+                          <option value="hours">Hours after last activity</option>
+                          <option value="days">Days after last activity</option>
+                        </select>
+                      </div>
+                    );
+                  })()}
+                  <div className="flex flex-wrap gap-2">
+                    {["12 hours", "24 hours", "48 hours", "3 days", "7 days"].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setAutomationDraftDetail(preset)}
+                        className={`rounded-lg border px-2.5 py-1 text-xs transition ${
+                          automationDraftDetail.trim().toLowerCase() === preset
+                            ? "border-white bg-white text-[#050505]"
+                            : "border-white/10 bg-[#111111] text-slate-300 hover:bg-[#1a1a1a]"
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <textarea
+                  id="automation-config-note"
+                  value={automationDraftDetail}
+                  onChange={(event) => setAutomationDraftDetail(event.target.value)}
+                  placeholder={automationConfigHelp[automationDrawerItem?.key ?? ""]?.placeholder ?? "Example: After 24h of inactivity"}
+                  aria-describedby="automation-config-help"
+                  className="min-h-[160px] w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm leading-6 text-white outline-none transition focus:border-white"
+                />
+              )}
+
               <p id="automation-config-help" className="mt-2 text-xs leading-5 text-slate-400">
                 {automationConfigHelp[automationDrawerItem?.key ?? ""]?.help ??
                   "A note stored with this automation."}
               </p>
             </div>
+
+            {automationError ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+              >
+                {automationError}
+              </p>
+            ) : null}
 
             <div className="flex justify-end gap-3 border-t border-white/10 pt-4">
               <button

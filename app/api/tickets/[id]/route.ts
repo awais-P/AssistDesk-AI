@@ -1,9 +1,11 @@
-import { requireRole } from "@/src/lib/rbac";
+import { requirePermission } from "@/src/lib/access";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentSession, isValidEmail } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/prisma";
 import { readJsonObject } from "@/src/lib/request-body";
+import { loadWorkspaceSalesTicketConfig } from "@/src/lib/sales-ticket-settings";
+import { findSalesStatus, parseTicketCustomFieldValues } from "@/src/lib/sales-tickets";
 import {
   TicketPriority,
   TicketStatus,
@@ -20,7 +22,10 @@ type UpdateTicketPayload = {
   previewText?: unknown;
   requesterName?: unknown;
   requesterEmail?: unknown;
+  requesterPhone?: unknown;
   status?: unknown;
+  customStatus?: unknown;
+  customFields?: unknown;
   priority?: unknown;
   assigneeId?: unknown;
   assignToMe?: unknown;
@@ -42,8 +47,21 @@ const ticketDetailSelect = {
   previewText: true,
   requesterName: true,
   requesterEmail: true,
+  requesterPhone: true,
+  contactId: true,
+  contact: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+    },
+  },
   source: true,
+  type: true,
   status: true,
+  customStatus: true,
+  customFields: true,
   priority: true,
   createdAt: true,
   updatedAt: true,
@@ -195,9 +213,21 @@ export async function PATCH(
   const previewText = nullableText(body.previewText);
   const requesterName = nullableText(body.requesterName);
   const requesterEmailText = nullableText(body.requesterEmail);
+  const requesterPhone = nullableText(body.requesterPhone);
+  const customStatusText = nullableText(body.customStatus);
 
-  if (previewText === false || requesterName === false || requesterEmailText === false) {
+  if (
+    previewText === false ||
+    requesterName === false ||
+    requesterEmailText === false ||
+    requesterPhone === false ||
+    customStatusText === false
+  ) {
     return badRequest("Ticket details must be text.");
+  }
+
+  if (body.customFields !== undefined && body.customFields !== null && !Array.isArray(body.customFields)) {
+    return badRequest("Custom fields must be a list.");
   }
 
   const requesterEmail = requesterEmailText?.toLowerCase() ?? requesterEmailText;
@@ -243,7 +273,10 @@ export async function PATCH(
       previewText: true,
       requesterName: true,
       requesterEmail: true,
+      requesterPhone: true,
+      type: true,
       status: true,
+      customStatus: true,
       priority: true,
       assigneeId: true,
       inboxId: true,
@@ -335,7 +368,28 @@ export async function PATCH(
     }
   }
 
-  const status = body.status as TicketStatus | undefined;
+  let status = body.status as TicketStatus | undefined;
+  let customStatus = customStatusText;
+
+  if (customStatusText) {
+    const salesConfig = await loadWorkspaceSalesTicketConfig(session.user.workspaceId);
+    const matchedStatus = findSalesStatus(salesConfig.statuses, customStatusText);
+
+    if (!matchedStatus) {
+      return badRequest("Choose one of the workspace's sales ticket statuses.");
+    }
+
+    customStatus = matchedStatus.label;
+    if (!status) {
+      status = matchedStatus.ticketStatus as TicketStatus;
+    }
+  }
+
+  const customFields =
+    body.customFields !== undefined
+      ? (parseTicketCustomFieldValues(body.customFields) as unknown as Prisma.InputJsonValue)
+      : undefined;
+
   const priority = body.priority as TicketPriority | undefined;
   const subject = typeof body.subject === "string" ? body.subject.trim() : "";
   const existingTagIds = new Set(existingTicket.ticketTags.map((item) => item.tagId));
@@ -347,7 +401,9 @@ export async function PATCH(
     (subject !== "" && subject !== existingTicket.subject) ||
     (previewText !== undefined && previewText !== existingTicket.previewText) ||
     (requesterName !== undefined && requesterName !== existingTicket.requesterName) ||
-    (requesterEmail !== undefined && requesterEmail !== existingTicket.requesterEmail);
+    (requesterEmail !== undefined && requesterEmail !== existingTicket.requesterEmail) ||
+    (requesterPhone !== undefined && requesterPhone !== existingTicket.requesterPhone) ||
+    customFields !== undefined;
 
   const ticket = await prisma.ticket.update({
     where: {
@@ -358,7 +414,10 @@ export async function PATCH(
       previewText,
       requesterName,
       requesterEmail,
+      requesterPhone,
       status,
+      customStatus,
+      customFields,
       priority,
       assigneeId,
       inboxId,
@@ -383,7 +442,9 @@ export async function PATCH(
     );
   }
 
-  if (status && status !== existingTicket.status) {
+  if (customStatus !== undefined && customStatus !== existingTicket.customStatus) {
+    logParts.push(`Sales status changed to ${customStatus ?? "default"}.`);
+  } else if (status && status !== existingTicket.status) {
     logParts.push(`Status changed to ${formatEnumValue(status)}.`);
   }
 
@@ -428,7 +489,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const forbidden = requireRole(session.user, "MANAGER");
+  const forbidden = requirePermission(session.user, "tickets.delete");
 
   if (forbidden) {
     return forbidden;

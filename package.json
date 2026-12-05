@@ -21,14 +21,12 @@
     "email:receive": "node scripts/demo/email.mjs receive"
   },
   "dependencies": {
-    "@deepgram/sdk": "^5.1.0",
     "@langchain/core": "^1.1.44",
     "@langchain/langgraph": "^1.3.0",
     "@langchain/openai": "^1.4.5",
     "@pinecone-database/pinecone": "^7.2.0",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
-    "@stripe/stripe-js": "^9.4.0",
     "@tanstack/react-query": "^5.100.9",
     "bcryptjs": "^3.0.3",
     "imapflow": "^2.11.0",

@@ -7,7 +7,19 @@ import {
 } from "@/src/lib/auth";
 import { getWorkspaceSetupRedirect, getWorkspaceSetupState } from "@/src/lib/setup";
 
-async function resolvePostVerifyRedirect(workspaceId: string | undefined) {
+async function resolvePostVerifyRedirect(
+  workspaceId: string | undefined,
+  role?: string | null,
+  mustChangePassword?: boolean,
+) {
+  if (mustChangePassword) {
+    return "/dashboard/profile?changePassword=1";
+  }
+
+  if (role && role !== "OWNER" && role !== "ADMIN") {
+    return "/dashboard";
+  }
+
   if (!workspaceId) {
     return "/setup";
   }
@@ -42,7 +54,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: result.error, expired: result.expired }, { status: 400 });
   }
 
-  const redirectTo = await resolvePostVerifyRedirect(result.user.workspaceId);
+  const redirectTo = await resolvePostVerifyRedirect(
+    result.user.workspaceId,
+    result.user.role,
+    result.user.mustChangePassword,
+  );
   const session = await createSession(result.user.id);
   const response = acceptsHtml
     ? NextResponse.redirect(new URL(redirectTo, request.url))
@@ -74,7 +90,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const redirectTo = await resolvePostVerifyRedirect(result.user.workspaceId);
+  const redirectTo = await resolvePostVerifyRedirect(
+    result.user.workspaceId,
+    result.user.role,
+    result.user.mustChangePassword,
+  );
   const session = await createSession(result.user.id);
   const response = NextResponse.json({
     success: true,

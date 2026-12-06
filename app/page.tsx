@@ -101,7 +101,7 @@ export default function Home() {
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
                 <TransitionLink href="/signup" className="lp-btn lp-btn-primary">
-                  Start Free <span className="lp-arrow" aria-hidden="true">→</span>
+                  Start Free
                 </TransitionLink>
                 <TransitionLink href="/login" className="lp-btn lp-btn-ghost">
                   Log In

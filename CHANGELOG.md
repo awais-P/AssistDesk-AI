@@ -18,6 +18,15 @@ Entry template:
 
 ---
 
+## 2026-12-07 — Landing page fixes; final report checked against the template
+**Module:** M7 (public pages)   **Author:** Claude (with Muhammad Awais)
+**Files:** `src/components/landing/landing-nav.tsx`, `src/components/landing/effects.tsx`, `src/components/landing/sections.tsx`, `app/page.tsx`, `app/landing.css`
+
+**Fixed:** clicking the AssistDesk logo while already on the landing page dropped the transition curtain and never lifted it (a black screen covered the page); same-page links now scroll to the top without the curtain, and the curtain always lifts after 3 s if a navigation stalls. **Updated:** nav labels capitalised (Features, How it works, Pricing, FAQ, Login); no arrow on the "Start free" buttons; removed the blue glare (the site-wide body radial glow is covered on these pages, and the chat preview lost its blue shadow).
+**Report:** `AssistDesk_Final_Report_100.docx` checked against the FA-26 final report template: the Literature Review (still the template's guidance and cafeteria example) is rewritten with sources [22]–[24]; modules are numbered 1.7.1–1.7.11 and Chapter 2 sections 2.4–2.8 as in the template; table captions are 1.1, 1.2 and A.1 and are plain text; two unsupported claims copied from the SRS ("<500ms", "100% data parity") were corrected. Word updates all fields with no errors (176 pages).
+
+---
+
 ## 2026-12-07 — New landing, login and sign-up design
 **Module:** M7 (public pages)   **Author:** Claude (with Muhammad Awais)
 **Files:** `app/page.tsx`, `app/login/page.tsx`, `app/signup/page.tsx`, `app/landing.css` (new), `src/components/landing/` (new: `landing-nav.tsx`, `motion.tsx`, `effects.tsx`, `sections.tsx`, `auth-shell.tsx`)

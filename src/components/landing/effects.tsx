@@ -181,8 +181,17 @@ export function TransitionLink({ href, onClick, ...props }: ComponentProps<typeo
       return;
     }
     event.preventDefault();
-    document.documentElement.setAttribute("data-lp-leaving", "true");
+    // Same page (e.g. the logo on the landing page): no navigation would follow to lift the
+    // curtain again, so just go back to the top.
+    if (new URL(href, window.location.href).pathname === window.location.pathname) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    const root = document.documentElement;
+    root.setAttribute("data-lp-leaving", "true");
     window.setTimeout(() => router.push(href), 480);
+    // Safety net: never leave the page covered if the navigation is slow or fails.
+    window.setTimeout(() => root.removeAttribute("data-lp-leaving"), 3000);
   };
   return <Link href={href} onClick={handle} {...props} />;
 }

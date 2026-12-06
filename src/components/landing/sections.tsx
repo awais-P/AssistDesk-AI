@@ -46,7 +46,7 @@ export function ChatPreview() {
   }, [count, typing]);
 
   return (
-    <div className="relative w-full overflow-hidden rounded-[26px] border border-white/10 bg-black/60 text-white shadow-[0_30px_120px_-30px_rgba(37,99,235,0.45)] backdrop-blur">
+    <div className="relative w-full overflow-hidden rounded-[26px] border border-white/10 bg-black/60 text-white backdrop-blur">
       <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
         <div className="flex items-center gap-3">
           <span className="grid h-9 w-9 place-items-center rounded-full bg-white text-sm font-bold text-black">A</span>

@@ -6,10 +6,10 @@ import { BrandIcon } from "../ui/brand-logo";
 import { TransitionLink } from "./effects";
 
 const LINKS = [
-  { href: "/#features", label: "features" },
-  { href: "/#how", label: "how it works" },
-  { href: "/#pricing", label: "pricing" },
-  { href: "/#faq", label: "faq" },
+  { href: "/#features", label: "Features" },
+  { href: "/#how", label: "How it works" },
+  { href: "/#pricing", label: "Pricing" },
+  { href: "/#faq", label: "FAQ" },
 ];
 
 /** Navigation for the landing, login and sign-up pages: transparent at the top, blurred once scrolled. */
@@ -61,7 +61,7 @@ export function LandingNav({ current }: { current?: "login" | "signup" }) {
           </TransitionLink>
           <span className="hidden sm:inline-flex">
             <TransitionLink href="/signup" aria-current={current === "signup" ? "page" : undefined} className="lp-btn lp-btn-primary !py-2.5">
-              Start free <span className="lp-arrow" aria-hidden="true">→</span>
+              Start free
             </TransitionLink>
           </span>
           <button
@@ -89,7 +89,7 @@ export function LandingNav({ current }: { current?: "login" | "signup" }) {
       >
         <div className="section-wrap flex h-full flex-col justify-between py-10">
           <ul className="space-y-2">
-            {[...LINKS, { href: "/login", label: "login" }].map((link, index) => (
+            {[...LINKS, { href: "/login", label: "Login" }].map((link, index) => (
               <li key={link.href} className="lp-menu-item" style={{ "--lp-i": index } as CSSProperties}>
                 <Link href={link.href} onClick={() => setOpen(false)} className="lp-display block py-2 text-5xl text-white">
                   {link.label}
@@ -99,7 +99,7 @@ export function LandingNav({ current }: { current?: "login" | "signup" }) {
           </ul>
           <div className="lp-menu-item" style={{ "--lp-i": LINKS.length + 1 } as CSSProperties}>
             <Link href="/signup" onClick={() => setOpen(false)} className="lp-btn lp-btn-primary w-full">
-              Start free <span className="lp-arrow" aria-hidden="true">→</span>
+              Start free
             </Link>
           </div>
         </div>

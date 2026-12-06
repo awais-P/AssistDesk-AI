@@ -11,6 +11,8 @@
   --lp-muted: #94a3b8;
   position: relative;
   overflow-x: clip;
+  /* The site-wide body background adds a blue radial glow; these pages use the plain gradient. */
+  background: linear-gradient(180deg, #020202 0%, #02060d 45%, #020202 100%);
 }
 
 /* Film grain over the whole page. */

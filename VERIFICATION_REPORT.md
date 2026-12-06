@@ -9,6 +9,8 @@
 
 ## 0. Final verification (4 Dec 2026)
 
+> **Final test run, 4–7 Dec 2026** (used in the final report, Chapter 5): unit 464/464 · integration 232/232 (1 opt-in real-model test skipped) · browser 93/93 (UI-WID-05 passed on retry on the dev server; UI-VOI-02 opt-in skipped) · API e2e 133/133 · M2 e2e 16/16. Total **938 executed, 938 passed, 0 failed, 2 skipped**. Evidence: `testenv/testing/results/`. The redesigned landing, login and sign-up pages (7 Dec) pass UI-AUTH-01…07; `tsc` and ESLint are clean for the changed files.
+
 **Branch:** `awais` @ `fcc9874` (both members' work, incl. the 1–2 Dec backlog commits) + the fixes listed in CHANGELOG "2026-12-04". **Production:** Railway, `https://assistdesk-ai-production.up.railway.app` (health check OK on 4 Dec).
 
 ### 0.1 Automated results

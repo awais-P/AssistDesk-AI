@@ -18,6 +18,23 @@ Entry template:
 
 ---
 
+## 2026-12-07 — New landing, login and sign-up design
+**Module:** M7 (public pages)   **Author:** Claude (with Muhammad Awais)
+**Files:** `app/page.tsx`, `app/login/page.tsx`, `app/signup/page.tsx`, `app/landing.css` (new), `src/components/landing/` (new: `landing-nav.tsx`, `motion.tsx`, `effects.tsx`, `sections.tsx`, `auth-shell.tsx`)
+
+**Updated:** the landing page was redesigned after an editorial portfolio style, kept in AssistDesk's own black, white and blue look and fonts. Added a striped-gradient hero, staggered word reveals, words that light up while scrolling, large feature rows (one shows a live, looping chat with an AI action), a sticky four-step section, pixel-block rows, a rotating channel ring, counters, a use-case carousel, a "works with" grid, pricing from `billing-plans.ts`, an FAQ accordion, and a footer with a live Islamabad clock. Also inertia wheel scrolling, a page-transition curtain between the landing, login and sign-up pages, and a mobile menu. No new packages; everything respects "reduce motion". Login and sign-up use a shared split layout (`AuthShell`) with the same forms, labels, buttons and validation as before.
+**Notes:** the other pages that use `SiteNavbar` (forgot/reset password, verify email) are unchanged. UI-AUTH-01..07 pass on the new pages; ESLint and TypeScript are clean for the changed files.
+
+---
+
+## 2026-12-07 — Final test run and final report / deck
+**Module:** all   **Author:** Claude (with Muhammad Awais)
+**Files:** none in the app (test outputs and the report builders live in `testenv/`)
+
+**Updated:** final run on 4–7 Dec 2026: unit 464/464, integration 232 passed + 1 skipped (opt-in real-model test), browser 92 passed + 1 passed on retry (UI-WID-05, dev-mode reload) + 1 skipped (UI-VOI-02, opt-in live call), end-to-end API 133/133 and 16/16. The browser suite ran in two parts, each on a fresh test server and database. Built `AssistDesk_Final_Report_100.docx` and `AssistDesk_100_Presentation.pptx` (24 slides) from these results.
+
+---
+
 ## 2026-12-06 — Free plan: the AI can open tickets from chat
 **Module:** M3, M2   **Author:** Claude (with Muhammad Awais)
 **Files:** `src/lib/tools/registry.ts` (`FREE_PLAN_TOOL_KEYS`), `src/lib/billing-plans.ts`, `src/components/dashboard/plan-feature-notice.tsx`; tests UT-87.01, IT-42.01

@@ -50,22 +50,8 @@
 
 ## 2. Start here: priorities in order
 
-1. **Final report and slide deck** *(in progress, L)*. The build scripts are in `testenv/report` and the test results in `testenv/testing`.
-   - Done:
-     - unit, integration and end-to-end results re-run on 4 Dec and saved in `testenv/testing/results` (411/411; 212/212 + 1 skipped; 133/133), alongside the 3 Dec Postgres runs for Medium Batch 1 & 2 and Feedback/WhatsApp Media;
-     - the October results kept in `testing/results-60`.
-   - Left:
-     1. Re-run the browser suite **in two halves with a fresh test database for each** (a single 25-minute run crashes PGlite, OPS-10), or against local PostgreSQL once a managed AI key (`ASSISTDESK_DEFAULT_GROQ_API_KEY`) is set in `.env`, merge/copy `test-results/ui-results.json` to `testing/results/ui.json`, then run `python testing/collect_results.py`.
-     2. Draw the new diagrams in `report/diagrams`:
-        - updated conceptual and layered diagrams;
-        - a class diagram of the entities added after 60%;
-        - sequence diagrams for Stripe checkout, streamed replies and voice, escalation with routing and alerts, and the public API with connectors.
-     4. Take screenshots of the new screens: Escalations, Billing, Refunds, Connectors, Roles, Audit log, API keys, the voice call and the invoice page.
-     5. Copy `build_report.py` to a final version with Chapters 3–5 rewritten for the final system:
-        - 45 data models;
-        - Railway deployment;
-        - the APIs now used: Stripe, Deepgram, Brevo, Shopify, HubSpot, Cloudinary, WhatsApp, Slack.
-     6. Rebuild the deck.
+1. ~~**Final report and slide deck**~~ *(done 7 Dec 2026)*. `testenv/report/out/AssistDesk_Final_Report_100.docx` (`build_report_100.py`, `chapter5_100.py`) and `testenv/report/out/AssistDesk_100_Presentation.pptx` (`build_deck_100.py`, 24 slides). Results in `testenv/testing/results` (final run 4–7 Dec: unit 464/464; integration 232 + 1 skipped; browser 92 + 1 on retry + 1 skipped; API 133/133 and 16/16); the October results are in `testing/results-oct`. Diagrams `f01`–`f11` in `report/diagrams`, screenshots in `testenv/shots-final`.
+   - Left (optional): open the report in Word once and let it update the table of contents, then read both files through for wording.
 2. ~~**Production build check** *(S)*~~ — verified passing on 2 Dec (`npx tsc --noEmit`, `npm run lint` 0 errors, `npm run build` compiled cleanly; Railway `main` live at `assistdesk-ai-production.up.railway.app`).
 3. **Demo script for the final evaluation** *(S)*. Walk through:
    - chat and the AI action with confirmation;
@@ -186,7 +172,7 @@ Already working in production: Groq, Deepgram, Brevo email, WhatsApp. Keys go in
 
 - **AI-18:** free models call tools less reliably than paid ones.
 - **SEC-36:** tool results are passed to the model; they are filtered, but a malicious business API could still try to steer it.
-- **AI-14:** the buying-intent trigger for the lead form uses keywords; the AI's `capture_lead` action covers the rest.
+- **AI-14 (resolved 6 Dec):** buying intent is now found by the team's own keywords, the built-in phrases and a short AI check (the per-agent Lead Detection automation). The AI check needs an AI key and waits at most 3.5 s; without it the keywords still work.
 - **AI-16:** without an embedding model, FAQ and gap groups are matched on wording only.
 - **AI-19:** sentiment for escalation uses a word list (English, Roman Urdu, Urdu), not an ML model; the threshold is adjustable.
 - **AI-11:** the semantic score thresholds are tuned to `text-embedding-3-small`; re-tune them if the model changes.

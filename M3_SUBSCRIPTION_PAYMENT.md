@@ -36,10 +36,13 @@
 | AI agents | 1 | 2 | 5 | unlimited |
 | Chatbots | 1 | 2 | 5 | unlimited |
 | Team members | 2 | 3 | 10 | 50 |
-| Knowledge sources | 5 | 25 | 100 | unlimited |
+| Knowledge sources | 1 (up to 2,000 words in all) | 25 | 100 | unlimited |
+| AI actions | ticket actions only (open a ticket from chat, look up its status) | all | all | all |
+| Escalations | – | ✓ | ✓ | ✓ |
 
 The plans are defined in `src/lib/billing-plans.ts` (one place for the page, the checks and Stripe prices). **Where limits are checked:**
-- creating an AI agent, a chatbot or a knowledge source;
+- creating an AI agent, a chatbot or a knowledge source; indexing a source on Free also checks the 2,000-word knowledge allowance (6 Dec);
+- the agent's actions and the escalation triggers (Free keeps only the ticket actions and no escalations; the affected pages show an upgrade notice);
 - inviting team members (the whole invite is checked);
 - before every AI reply on the website, WhatsApp, Slack and email tickets. When the replies are used up, the customer gets one notice that a person will reply, and the team is alerted at most once a day.
 

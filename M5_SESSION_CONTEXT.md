@@ -187,6 +187,8 @@ Summaries and profiles are written **after the response is sent** (`next/server`
 
 Knowledge retrieval also uses the context: a short follow-up ("and for gifts?") is searched together with the previous question.
 
+**Conversation topic (6 Dec):** after each customer message (messages close together are looked at once, after 2.5 s), a short background AI call decides whether the subject changed and names it in 3–7 words (`ChatSession.topic`, `topicUpdatedAt`; `src/lib/conversation-topic.ts`). A change goes on the timeline (`TOPIC_CHANGED`), refreshes the session summary and the customer memory at once, and updates the Chats list and side panel live. Without AI the first question names the conversation; `ASSISTDESK_TOPIC_DETECTION=off` switches it off.
+
 ### 6.2 Recognising the same customer (Unified Memory Buffer)
 
 `resolveContact()` normalises every identifier. Emails are lower-cased. Phones are converted to E.164: `0300-1234567`, `+92 300 1234567` and WhatsApp's `923001234567` all become `+923001234567`, using `ASSISTDESK_DEFAULT_COUNTRY_CODE`, default 92. Then it:
@@ -260,7 +262,7 @@ The widget shows the server's "please wait N seconds" message and disables Send 
   - **Customer & context panel**:
     - customer identities and channels;
     - session policy and counters;
-    - summary with a **Summarise now** button;
+    - **current topic** (changes when the customer changes subject) and the summary with a **Summarise now** button;
     - AI memory, with **"What the AI knows"** showing the exact block sent to the model;
     - other conversations, tickets and the activity timeline.
   - Deep links `?session=<id>` work for any conversation.

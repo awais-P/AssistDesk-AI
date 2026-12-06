@@ -55,7 +55,7 @@ The SRS backend events are all met:
 
 | Trigger | Fires when |
 |---|---|
-| **When the visitor shows buying intent** (default) | The message asks about prices, quotes, plans, trials, demos, bulk orders, discounts or talking to sales, in English, Roman Urdu ("kitne ka", "qeemat") or Urdu ("قیمت"). Complaints ("refund", "where is my order") never count. |
+| **When the visitor shows buying intent** (default) | Decided by the agent's **Lead Detection** automation (6 Dec): first the business's own keywords (whole words, any case), then the built-in phrases (prices, quotes, plans, trials, demos, bulk orders, discounts, talking to sales, in English, Roman Urdu "kitne ka", "qeemat" and Urdu "قیمت"), then, with AI on, a short AI check that recognises buying interest however it is worded ("I need 40 of these before Friday") and names what the customer wants. Complaints ("refund", "where is my order") never count. With the automation off only the built-in phrases are used. The same check drives automatic capture (§2.4). |
 | **After a number of messages** | The visitor has sent N messages (1–20). |
 | **After the first message** | Right after the first message, before the AI answers it. |
 
@@ -291,7 +291,7 @@ Privacy: "Forget this customer" (M5) also deletes their leads. Deleting a single
 
 ## 9. Limitations and future work
 
-- Intent detection for the lead form is rule-based (AI-14). Since Module 2, agents with actions can also capture leads themselves with the `capture_lead` action.
+- ~~Intent detection is rule-based (AI-14)~~: since 6 Dec the Lead Detection automation adds the team's keywords and an AI check (`src/lib/lead-detection.ts`). The AI check needs an AI key and is skipped when its answer would change nothing; agents with actions can also capture leads with `capture_lead`.
 - Public REST endpoints (`GET`/`POST /api/v1/leads`) with scoped `ad_live_…` keys and a HubSpot connector are now in Module 11 alongside webhooks and CSV export; two-way HubSpot → AssistDesk sync remains open.
 - Email notifications need platform SMTP (`ASSISTDESK_SMTP_*`) or `BREVO_API_KEY`.
 - The webhook DNS-rebinding window is shared with SEC-28 (SEC-33).

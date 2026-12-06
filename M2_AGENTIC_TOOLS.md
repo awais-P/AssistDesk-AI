@@ -89,8 +89,8 @@ The Playground runs the same engine with `dryRun`: **lookups run for real** (tic
 | Key | Kind | Confirm | What it does |
 |---|---|---|---|
 | `get_customer_info` | Lookup | – | The customer's record (masked email/phone, counts). Unverified visitors get counts only (M5 trust level). |
-| `lookup_ticket_status` | Lookup | – | Status of the customer's **own** ticket (`AD-1042`, `#1042`, `1042`). Other people's tickets get the same “not found” answer, so numbers can't be enumerated. |
-| `create_ticket` | Changes data | – | Opens a ticket linked to the customer and conversation (P2002 retry, inbox prefix, source from the channel). |
+| `lookup_ticket_status` | Lookup | – | Status of the customer's **own** ticket (`AD-1042`, `#1042`, `1042`). Other people's tickets get the same “not found” answer, so numbers can't be enumerated. Since 6 Dec it also returns the team's latest reply, and a ticket opened in this chat, or in an earlier chat from the same browser, counts as the customer's own (SEC-41). |
+| `create_ticket` | Changes data | – | Opens a ticket linked to the customer and conversation (P2002 retry, inbox prefix, source from the channel). Since 6 Dec the ticket remembers the chat (`Ticket.sessionId`): the AI gives the customer the reference, the team's replies go back into that chat, and the customer's answers there are added to the ticket (`src/lib/ticket-chat.ts`). Available on the Free plan, with `create_sales_ticket` and `lookup_ticket_status`. |
 | `capture_lead` | Changes data | – | Saves a sales lead through Module 8 (`source: AI_TOOL`). |
 | `escalate_to_human` | Changes data | – | Hands the chat to the team (session `ESCALATED`, takeover event, notification; on tickets an internal note). |
 | `check_availability` | Lookup | – | Free appointment slots (workspace hours, slot length, 60-min lead time, optional date). |

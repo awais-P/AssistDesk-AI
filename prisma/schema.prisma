@@ -245,6 +245,8 @@ model AIAgent {
   provider              String                 @default("Groq")
   model                 String                 @default("qwen/qwen3.8-27b")
   apiKey                String?
+  /// Custom provider: base URL of an OpenAI-compatible API (e.g. https://api.together.xyz/v1).
+  baseUrl               String?
   systemPrompt          String?
   temperature           Float                  @default(0.7)
   confidenceThreshold   Float                  @default(0.5)

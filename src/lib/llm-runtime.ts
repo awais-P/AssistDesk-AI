@@ -13,8 +13,10 @@ import {
   currentModel,
   providerRequestOptions,
   clampAgentNumber,
+  CUSTOM_PROVIDER,
 } from "./agent-config";
 import { decryptSecret } from "./secrets";
+import { assertCustomProviderUrl } from "./custom-provider";
 import { getPreferredManagedModels } from "./model-feedback";
 import { cleanModelError, recordModelFailure, withoutGoneModels } from "./model-health";
 import {
@@ -30,6 +32,8 @@ export type AgentRuntimeConfig = {
   provider: string;
   model: string;
   apiKey: string | null;
+  /** Custom provider only: base URL of the OpenAI-compatible API. */
+  baseUrl?: string | null;
   systemPrompt: string | null;
   confidenceThreshold: number;
   temperature?: number;
@@ -393,17 +397,23 @@ const openRouterHeaders = () => ({
   "X-Title": "AssistDesk",
 });
 
+/** Chat-completions endpoint of a Custom provider, after the public-address (SSRF) check. */
+async function customEndpoint(baseUrl: string | null | undefined) {
+  return `${await assertCustomProviderUrl(baseUrl)}/chat/completions`;
+}
+
 /**
  * Streams the reply from the provider, passing each piece to `onText` as it arrives.
  * `timeoutMs` limits the wait for the first piece; the reply itself may then take longer.
  */
-function streamCustomProvider(
+async function streamCustomProvider(
   provider: string,
   apiKey: string,
   model: string,
   prompt: ChatPrompt,
   timeoutMs: number,
   onText: (text: string) => void,
+  baseUrl?: string | null,
 ): Promise<ProviderResult> {
   const request = {
     apiKey,
@@ -429,6 +439,8 @@ function streamCustomProvider(
       });
     case "OpenAI":
       return streamOpenAiCompatible({ ...request, endpoint: "https://api.openai.com/v1/chat/completions" });
+    case CUSTOM_PROVIDER:
+      return streamOpenAiCompatible({ ...request, endpoint: await customEndpoint(baseUrl) });
     default:
       return streamOpenAiCompatible({
         ...request,
@@ -450,15 +462,16 @@ async function callProvider(
   prompt: ChatPrompt,
   timeoutMs: number,
   stream?: ReplyStream,
+  baseUrl?: string | null,
 ): Promise<ProviderResult> {
   if (!stream) {
-    return callCustomProvider(provider, apiKey, model, prompt, timeoutMs);
+    return callCustomProvider(provider, apiKey, model, prompt, timeoutMs, baseUrl);
   }
 
   const sink = guardedTokenSink(stream.onToken);
 
   try {
-    const result = await streamCustomProvider(provider, apiKey, model, prompt, timeoutMs, (text) => sink.push(text));
+    const result = await streamCustomProvider(provider, apiKey, model, prompt, timeoutMs, (text) => sink.push(text), baseUrl);
     sink.finish(result.reply);
 
     if ((!result.reply || isUnusableReply(result.reply)) && sink.emitted) {
@@ -475,12 +488,13 @@ async function callProvider(
   }
 }
 
-function callCustomProvider(
+async function callCustomProvider(
   provider: string,
   apiKey: string,
   model: string,
   prompt: ChatPrompt,
   timeoutMs: number,
+  baseUrl?: string | null,
 ) {
   switch (provider) {
     case "Anthropic":
@@ -504,6 +518,8 @@ function callCustomProvider(
         prompt,
         timeoutMs,
       });
+    case CUSTOM_PROVIDER:
+      return callOpenAiCompatibleModel({ endpoint: await customEndpoint(baseUrl), apiKey, model, prompt, timeoutMs });
     default:
       return callOpenAiCompatibleModel({
         endpoint: "https://openrouter.ai/api/v1/chat/completions",
@@ -669,7 +685,7 @@ export async function generateAgentReply({
       }
 
       result = {
-        ...(await callProvider(agent.provider, apiKey, currentModel(agent.model), prompt, CUSTOM_PROVIDER_TIMEOUT_MS, stream)),
+        ...(await callProvider(agent.provider, apiKey, currentModel(agent.model), prompt, CUSTOM_PROVIDER_TIMEOUT_MS, stream, agent.baseUrl)),
         modelUsed: currentModel(agent.model),
       };
     }
@@ -736,6 +752,7 @@ export async function generateCompletion({
           currentModel(agent.model),
           chatPrompt,
           CUSTOM_PROVIDER_TIMEOUT_MS,
+          agent.baseUrl,
         );
 
         if (result.reply && !isUnusableReply(result.reply)) {
@@ -769,6 +786,7 @@ type StoredAgentRuntimeFields = {
   provider: string;
   model: string;
   apiKey?: string | null;
+  baseUrl?: string | null;
   systemPrompt: string | null;
   confidenceThreshold: number;
   temperature: number;
@@ -789,6 +807,7 @@ export function toRuntimeAgent(
     provider: agent.provider,
     model: agent.model,
     apiKey: agent.apiKey ?? null,
+    baseUrl: agent.baseUrl ?? null,
     systemPrompt:
       [agent.systemPrompt?.trim(), extraSystemPrompt?.trim()].filter(Boolean).join("\n\n") ||
       null,

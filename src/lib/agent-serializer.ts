@@ -6,6 +6,7 @@ type SerializableAgent = {
   provider: string;
   model: string;
   apiKey?: string | null;
+  baseUrl?: string | null;
   systemPrompt: string | null;
   temperature: number;
   confidenceThreshold: number;
@@ -28,6 +29,7 @@ export function serializeAgent(agent: SerializableAgent) {
     name: agent.name,
     provider: agent.provider,
     model: agent.model,
+    baseUrl: agent.baseUrl ?? null,
     hasApiKey: Boolean(agent.apiKey),
     apiKeyPreview: maskSecret(agent.apiKey),
     systemPrompt: agent.systemPrompt,

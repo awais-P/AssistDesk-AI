@@ -20,6 +20,7 @@ import {
   formatAgentShortId,
   getDefaultModelForProvider,
   getModelsForProvider,
+  isCustomProvider,
   usesCustomApiKey,
 } from "@/src/lib/agent-config";
 import {
@@ -35,6 +36,8 @@ type AgentDetail = {
   name: string;
   provider: string;
   model: string;
+  /** Custom provider only. */
+  baseUrl: string | null;
   hasApiKey: boolean;
   apiKeyPreview: string | null;
   systemPrompt: string | null;
@@ -57,6 +60,7 @@ type AgentSettingsForm = {
   name: string;
   provider: string;
   model: string;
+  baseUrl: string;
   apiKey: string;
   confidenceThreshold: number;
   temperature: number;
@@ -387,6 +391,7 @@ function toSettingsForm(agent: AgentDetail & { systemPrompt: string }): AgentSet
     name: agent.name,
     provider: agent.provider,
     model: agent.model,
+    baseUrl: agent.baseUrl ?? "",
     // Saved keys never reach the browser; blank means "keep the stored key".
     apiKey: "",
     confidenceThreshold: agent.confidenceThreshold,
@@ -734,8 +739,12 @@ export function AgentConfigurationWorkspace({
     agentResponseLengthOptions.find(
       (option) => option.value === settings.responseLength,
     ) ?? agentResponseLengthOptions[1];
+  // A Custom provider's saved key is kept only while the base URL stays the same (server rule).
   const canKeepSavedKey =
-    agent.hasApiKey && settings.provider === agent.provider;
+    agent.hasApiKey &&
+    settings.provider === agent.provider &&
+    (!isCustomProvider(settings.provider) ||
+      settings.baseUrl.trim().replace(/\/+$/, "") === (agent.baseUrl ?? ""));
 
   useEffect(() => {
     function handleWindowClick() {
@@ -1265,6 +1274,7 @@ export function AgentConfigurationWorkspace({
     name: string;
     provider: string;
     model: string;
+    baseUrl?: string | null;
     apiKey?: string | null;
     confidenceThreshold: number;
     temperature: number;
@@ -1300,6 +1310,7 @@ export function AgentConfigurationWorkspace({
       name: data.agent.name,
       provider: data.agent.provider,
       model: data.agent.model,
+      baseUrl: data.agent.baseUrl ?? null,
       hasApiKey: data.agent.hasApiKey,
       apiKeyPreview: data.agent.apiKeyPreview,
       systemPrompt: data.agent.systemPrompt || defaultAgentSystemPrompt,
@@ -1331,6 +1342,11 @@ export function AgentConfigurationWorkspace({
 
     const typedKey = settings.apiKey.trim();
 
+    if (isCustomProvider(settings.provider) && (!settings.baseUrl.trim() || !settings.model.trim())) {
+      setSettingsError("Enter the provider's base URL and the model name for the Custom provider.");
+      return;
+    }
+
     if (usesCustomApiKey(settings.provider) && !typedKey && !canKeepSavedKey) {
       setSettingsError(
         `Paste your ${settings.provider} API key to use this provider, or switch back to Default (Managed).`,
@@ -1356,6 +1372,7 @@ export function AgentConfigurationWorkspace({
         name: settings.name,
         provider: settings.provider,
         model: settings.model,
+        baseUrl: isCustomProvider(settings.provider) ? settings.baseUrl.trim() : null,
         apiKey: usesCustomApiKey(settings.provider) ? typedKey || undefined : null,
         confidenceThreshold: settings.confidenceThreshold,
         temperature: settings.temperature,
@@ -1400,6 +1417,7 @@ export function AgentConfigurationWorkspace({
         name: agent.name,
         provider: agent.provider,
         model: agent.model,
+        baseUrl: agent.baseUrl,
         confidenceThreshold: agent.confidenceThreshold,
         temperature: agent.temperature,
         maxTokens: agent.maxTokens,
@@ -3121,7 +3139,12 @@ export function AgentConfigurationWorkspace({
               setSettings((current) => ({
                 ...current,
                 provider: event.target.value,
-                model: getDefaultModelForProvider(event.target.value),
+                model: isCustomProvider(event.target.value)
+                  ? event.target.value === agent.provider
+                    ? agent.model
+                    : ""
+                  : getDefaultModelForProvider(event.target.value),
+                baseUrl: event.target.value === agent.provider ? agent.baseUrl ?? "" : "",
                 apiKey: "",
               }))
             }
@@ -3142,25 +3165,73 @@ export function AgentConfigurationWorkspace({
           >
             Model
           </label>
-          <select
-            id="agent-settings-model"
-            value={settings.model}
+          {isCustomProvider(settings.provider) ? (
+            <input
+              id="agent-settings-model"
+              type="text"
+              autoComplete="off"
+              value={settings.model}
+              onChange={(event) =>
+                setSettings((current) => ({
+                  ...current,
+                  model: event.target.value,
+                }))
+              }
+              placeholder="e.g. deepseek-chat"
+              className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
+            />
+          ) : (
+            <select
+              id="agent-settings-model"
+              value={settings.model}
+              onChange={(event) =>
+                setSettings((current) => ({
+                  ...current,
+                  model: event.target.value,
+                }))
+              }
+              className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none"
+            >
+              {availableSettingsModels.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+
+      {isCustomProvider(settings.provider) ? (
+        <div>
+          <label
+            htmlFor="agent-settings-base-url"
+            className="mb-2 block text-sm font-medium text-white"
+          >
+            Base URL
+          </label>
+          <input
+            id="agent-settings-base-url"
+            type="url"
+            autoComplete="off"
+            value={settings.baseUrl}
             onChange={(event) =>
               setSettings((current) => ({
                 ...current,
-                model: event.target.value,
+                baseUrl: event.target.value,
               }))
             }
-            className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none"
-          >
-            {availableSettingsModels.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            placeholder="https://api.deepseek.com/v1"
+            className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
+          />
+          <p className="mt-2 text-sm text-slate-400">
+            Any OpenAI-compatible API: the address before /chat/completions, for example
+            Together (https://api.together.xyz/v1), DeepSeek (https://api.deepseek.com/v1) or
+            Mistral (https://api.mistral.ai/v1). It must be https and a public address. Type the
+            model name exactly as the provider lists it. Changing the base URL needs the key again.
+          </p>
         </div>
-      </div>
+      ) : null}
 
       {usesCustomApiKey(settings.provider) ? (
         <div>
@@ -3184,7 +3255,9 @@ export function AgentConfigurationWorkspace({
             placeholder={
               canKeepSavedKey
                 ? `Saved key: ${agent.apiKeyPreview ?? "••••"} — leave blank to keep it`
-                : `Paste your ${settings.provider} API key`
+                : isCustomProvider(settings.provider)
+                  ? "Paste the API key for this provider"
+                  : `Paste your ${settings.provider} API key`
             }
             className="w-full rounded-xl border border-white/10 bg-[#111111] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
           />

@@ -9,11 +9,14 @@ import {
   defaultAgentSystemPrompt,
   getDefaultModelForProvider,
   getModelsForProvider,
+  isCustomProvider,
   normalizeAgentTone,
+  normalizeCustomModel,
   normalizeResponseLength,
   usesCustomApiKey,
 } from "@/src/lib/agent-config";
 import { serializeAgent } from "@/src/lib/agent-serializer";
+import { assertCustomProviderUrl } from "@/src/lib/custom-provider";
 import { prisma } from "@/src/lib/prisma";
 import { readJsonObject } from "@/src/lib/request-body";
 import { encryptSecret } from "@/src/lib/secrets";
@@ -30,6 +33,7 @@ type AgentPayload = {
   provider?: string;
   model?: string;
   apiKey?: string | null;
+  baseUrl?: string | null;
   systemPrompt?: string;
   confidenceThreshold?: number;
   temperature?: number;
@@ -79,22 +83,6 @@ export async function POST(request: Request) {
     return forbidden;
   }
 
-  // Module 3: plan limit.
-  const planCheck = await checkLimit(session.user.workspaceId, "agents");
-
-  if (!planCheck.allowed) {
-    return NextResponse.json({ error: limitMessage("agents", planCheck), code: "plan_limit" }, { status: 402 });
-  }
-
-  const limit = await consumeRateLimit(
-    `agent-create:${session.user.id}`,
-    RATE_LIMITS.agentCreatePerUser,
-  );
-
-  if (!limit.allowed) {
-    return tooManyRequests(limit, "Too many AI agents created. Please wait before creating more.");
-  }
-
   const parsed = await readJsonObject(request);
 
   if (!parsed.ok) {
@@ -102,13 +90,36 @@ export async function POST(request: Request) {
   }
 
   const body = parsed.body as AgentPayload;
+
+  // Saving changes to an existing agent is not "creating" one: the plan limit and the
+  // create rate limit only apply to new agents, so an agent can be edited at the limit.
+  if (!body.id) {
+    // Module 3: plan limit.
+    const planCheck = await checkLimit(session.user.workspaceId, "agents");
+
+    if (!planCheck.allowed) {
+      return NextResponse.json({ error: limitMessage("agents", planCheck), code: "plan_limit" }, { status: 402 });
+    }
+
+    const limit = await consumeRateLimit(
+      `agent-create:${session.user.id}`,
+      RATE_LIMITS.agentCreatePerUser,
+    );
+
+    if (!limit.allowed) {
+      return tooManyRequests(limit, "Too many AI agents created. Please wait before creating more.");
+    }
+  }
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const provider =
     typeof body.provider === "string" && body.provider.trim() ? body.provider.trim() : "Default";
+  const custom = isCustomProvider(provider);
   const model =
     typeof body.model === "string" && body.model.trim()
       ? body.model.trim()
-      : getDefaultModelForProvider(provider);
+      : custom
+        ? ""
+        : getDefaultModelForProvider(provider);
   const availableModels = getModelsForProvider(provider);
 
   if (!name) {
@@ -125,18 +136,38 @@ export async function POST(request: Request) {
     );
   }
 
-  if (availableModels.length === 0) {
-    return NextResponse.json(
-      { error: "Selected provider is not supported." },
-      { status: 400 },
-    );
-  }
+  // Custom (OpenAI-compatible) provider: the admin types the base URL and the model name.
+  let baseUrl: string | null = null;
 
-  if (!availableModels.some((item) => item.value === model)) {
-    return NextResponse.json(
-      { error: "Selected model is not valid for this provider." },
-      { status: 400 },
-    );
+  if (custom) {
+    const customModel = normalizeCustomModel(model);
+
+    if (!customModel.ok) {
+      return NextResponse.json({ error: customModel.error }, { status: 400 });
+    }
+
+    try {
+      baseUrl = await assertCustomProviderUrl(body.baseUrl);
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "The base URL is not valid." },
+        { status: 400 },
+      );
+    }
+  } else {
+    if (availableModels.length === 0) {
+      return NextResponse.json(
+        { error: "Selected provider is not supported." },
+        { status: 400 },
+      );
+    }
+
+    if (!availableModels.some((item) => item.value === model)) {
+      return NextResponse.json(
+        { error: "Selected model is not valid for this provider." },
+        { status: 400 },
+      );
+    }
   }
 
   if (body.status && !agentStatuses.has(body.status)) {
@@ -157,6 +188,7 @@ export async function POST(request: Request) {
           id: true,
           apiKey: true,
           provider: true,
+          baseUrl: true,
           status: true,
         },
       })
@@ -169,10 +201,15 @@ export async function POST(request: Request) {
     );
   }
 
-  // A blank key on edit keeps the stored key, as long as the provider did not change.
+  // A blank key on edit keeps the stored key, as long as the provider did not change (for a
+  // Custom provider: also the same base URL, so a saved key is never sent to a new host).
   const submittedKey = body.apiKey?.trim() || "";
   const keptKey =
-    existingAgent && existingAgent.provider === provider ? existingAgent.apiKey : null;
+    existingAgent &&
+    existingAgent.provider === provider &&
+    (!custom || existingAgent.baseUrl === baseUrl)
+      ? existingAgent.apiKey
+      : null;
   const storedKey = usesCustomApiKey(provider)
     ? submittedKey
       ? encryptSecret(submittedKey)
@@ -181,7 +218,11 @@ export async function POST(request: Request) {
 
   if (usesCustomApiKey(provider) && !storedKey) {
     return NextResponse.json(
-      { error: `Paste your ${provider} API key to use this provider.` },
+      {
+        error: custom
+          ? "Paste the API key for this base URL."
+          : `Paste your ${provider} API key to use this provider.`,
+      },
       { status: 400 },
     );
   }
@@ -221,6 +262,7 @@ export async function POST(request: Request) {
     provider,
     model,
     apiKey: storedKey,
+    baseUrl,
     systemPrompt,
     confidenceThreshold: clampAgentNumber(body.confidenceThreshold, {
       min: 0,

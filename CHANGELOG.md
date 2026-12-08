@@ -18,6 +18,25 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Custom (OpenAI-compatible) AI provider for agents
+**Module:** M1 – AI agents / M2 – agent engine   **Author:** Muhammad Awais
+**Files:**
+- prisma/schema.prisma, prisma/migrations/20261208120000_agent_custom_provider (new column `AIAgent.baseUrl`)
+- src/lib/agent-config.ts, src/lib/custom-provider.ts (new), src/lib/llm-runtime.ts, src/lib/agent-engine/model-chain.ts, src/lib/agent-serializer.ts
+- app/api/ai-agents/route.ts, app/dashboard/ai-agents/[id]/page.tsx
+- src/components/dashboard/agents-workspace.tsx, src/components/dashboard/agent-configuration-workspace.tsx
+- tests/unit/custom-provider.test.ts (new, UT-93)
+
+**Added:** a **Custom (OpenAI-compatible)** provider in Create Agent and in the agent's Settings. The admin enters a **Base URL** (e.g. https://api.together.xyz/v1, https://api.deepseek.com/v1, https://api.mistral.ai/v1), types the **model name** as the provider lists it, and pastes the **API key** (stored encrypted like the other providers). Replies, streaming, background completions and the LangGraph tool engine all call `<base URL>/chat/completions`.
+- Safety: the base URL must be https with no login, query or fragment; a pasted `/chat/completions` is cut back to the base. The host must resolve to a public address (SSRF guard from `safe-fetch.ts`), checked when the agent is saved and again before every call, so an agent can never be pointed at localhost, the private network or a cloud metadata address.
+- A saved key is kept on edit only while the provider and the base URL stay the same, so a key is never sent to a new host.
+
+**Fixed:** saving changes to an existing agent ran the plan's agent limit and the create rate limit, so at the limit an agent could not be edited (same bug as chatbots, IT-43). Both now apply only to new agents.
+
+**Notes / follow-ups:** the live database gets the new column from Railway's pre-deploy `npx prisma migrate deploy`; a local dev database needs `npx prisma migrate deploy` once. Checked in the browser on the local test database: the fields show for Custom, a private base URL is refused, a public one saves, the saved key is kept, publish/unpublish works.
+
+---
+
 ## 2026-12-08 — Email ticket replies get through on Railway (Brevo fallback)
 **Module:** M1 – omnichannel email   **Author:** Muhammad Awais
 **Files:**

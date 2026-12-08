@@ -115,6 +115,7 @@ async function AsyncAgentDetailContent({
         name: serializedAgent.name,
         provider: serializedAgent.provider,
         model: serializedAgent.model,
+        baseUrl: serializedAgent.baseUrl,
         hasApiKey: serializedAgent.hasApiKey,
         apiKeyPreview: serializedAgent.apiKeyPreview,
         systemPrompt: serializedAgent.systemPrompt,

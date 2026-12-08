@@ -1,6 +1,7 @@
 import { ChatOpenAI } from "@langchain/openai";
 import { AIMessage, type AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
-import { DEFAULT_MANAGED_MODEL, currentModel, getManagedFallbackModels, providerRequestOptions } from "../agent-config";
+import { DEFAULT_MANAGED_MODEL, currentModel, getManagedFallbackModels, isCustomProvider, providerRequestOptions } from "../agent-config";
+import { assertCustomProviderUrl } from "../custom-provider";
 import { type AgentRuntimeConfig, getAppUrl, hasManagedProviderKey, resolveManagedModel } from "../llm-runtime";
 import { decryptSecret } from "../secrets";
 import { withoutGoneModels } from "../model-health";
@@ -115,6 +116,8 @@ function createModel(provider: string, model: string, apiKey: string, agent: Age
   return {
     id,
     async invoke(messages, { tools, forcedTool, timeoutMs, onToken }) {
+      // Custom provider: the agent's own base URL, checked against private networks first.
+      const baseURL = isCustomProvider(provider) ? await assertCustomProviderUrl(agent.baseUrl) : endpoint.baseURL;
       const client = new ChatOpenAI({
         model,
         apiKey,
@@ -127,7 +130,7 @@ function createModel(provider: string, model: string, apiKey: string, agent: Age
         streamUsage: true,
         // Reasoning models on Groq answer at once instead of "thinking" first (latency).
         modelKwargs: providerRequestOptions(provider, model),
-        configuration: { baseURL: endpoint.baseURL, defaultHeaders: endpoint.headers?.() },
+        configuration: { baseURL, defaultHeaders: isCustomProvider(provider) ? undefined : endpoint.headers?.() },
       });
 
       const runnable =

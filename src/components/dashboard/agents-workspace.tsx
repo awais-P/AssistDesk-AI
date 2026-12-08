@@ -14,6 +14,7 @@ import {
   formatAgentShortId,
   getDefaultModelForProvider,
   getModelsForProvider,
+  isCustomProvider,
   usesCustomApiKey,
 } from "@/src/lib/agent-config";
 
@@ -57,6 +58,7 @@ const emptyAgentForm = {
   provider: "Default",
   model: getDefaultModelForProvider("Default"),
   apiKey: "",
+  baseUrl: "",
   inboxId: "",
   temperature: 0.7,
   confidenceThreshold: 0.5,
@@ -172,6 +174,11 @@ export function AgentsWorkspace({
       return;
     }
 
+    if (isCustomProvider(form.provider) && (!form.baseUrl.trim() || !form.model.trim())) {
+      setError("Enter the provider's base URL and the model name for the Custom provider.");
+      return;
+    }
+
     if (usesCustomApiKey(form.provider) && !form.apiKey.trim()) {
       setError(
         `Paste your ${form.provider} API key, or switch the provider to Default (Managed).`,
@@ -203,6 +210,7 @@ export function AgentsWorkspace({
           provider: form.provider,
           model: form.model,
           apiKey: usesCustomApiKey(form.provider) ? form.apiKey.trim() : null,
+          baseUrl: isCustomProvider(form.provider) ? form.baseUrl.trim() : null,
           inboxId: form.inboxId || null,
           temperature: form.temperature,
           confidenceThreshold: form.confidenceThreshold,
@@ -600,8 +608,11 @@ export function AgentsWorkspace({
                       setForm((current) => ({
                         ...current,
                         provider: event.target.value,
-                        model: getDefaultModelForProvider(event.target.value),
+                        model: isCustomProvider(event.target.value)
+                          ? ""
+                          : getDefaultModelForProvider(event.target.value),
                         apiKey: "",
+                        baseUrl: "",
                       }))
                     }
                     className="w-full rounded-xl border border-white/10 bg-[#131313] px-4 py-3 text-sm text-white outline-none"
@@ -621,25 +632,72 @@ export function AgentsWorkspace({
                   >
                     Model
                   </label>
-                  <select
-                    id="create-agent-model"
-                    value={form.model}
+                  {isCustomProvider(form.provider) ? (
+                    <input
+                      id="create-agent-model"
+                      type="text"
+                      autoComplete="off"
+                      value={form.model}
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          model: event.target.value,
+                        }))
+                      }
+                      placeholder="e.g. deepseek-chat"
+                      className="w-full rounded-xl border border-white/10 bg-[#131313] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
+                    />
+                  ) : (
+                    <select
+                      id="create-agent-model"
+                      value={form.model}
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          model: event.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-white/10 bg-[#131313] px-4 py-3 text-sm text-white outline-none"
+                    >
+                      {availableModels.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              {isCustomProvider(form.provider) ? (
+                <div>
+                  <label
+                    htmlFor="create-agent-base-url"
+                    className="mb-2 block text-sm font-medium text-slate-300"
+                  >
+                    Base URL
+                  </label>
+                  <input
+                    id="create-agent-base-url"
+                    type="url"
+                    autoComplete="off"
+                    value={form.baseUrl}
                     onChange={(event) =>
                       setForm((current) => ({
                         ...current,
-                        model: event.target.value,
+                        baseUrl: event.target.value,
                       }))
                     }
-                    className="w-full rounded-xl border border-white/10 bg-[#131313] px-4 py-3 text-sm text-white outline-none"
-                  >
-                    {availableModels.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="https://api.deepseek.com/v1"
+                    className="w-full rounded-xl border border-white/10 bg-[#131313] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
+                  />
+                  <p className="mt-2 text-xs text-slate-500">
+                    Any OpenAI-compatible API (the address before /chat/completions). Must be
+                    https and a public address. Type the model name exactly as the provider
+                    lists it.
+                  </p>
                 </div>
-              </div>
+              ) : null}
 
               {usesCustomApiKey(form.provider) ? (
                 <div>
@@ -660,7 +718,11 @@ export function AgentsWorkspace({
                         apiKey: event.target.value,
                       }))
                     }
-                    placeholder={`Paste your ${form.provider} API key`}
+                    placeholder={
+                      isCustomProvider(form.provider)
+                        ? "Paste the API key for this provider"
+                        : `Paste your ${form.provider} API key`
+                    }
                     className="w-full rounded-xl border border-white/10 bg-[#131313] px-4 py-3 text-sm text-white outline-none transition focus:border-white"
                   />
                   <p className="mt-2 text-xs text-slate-500">

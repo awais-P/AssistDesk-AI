@@ -4,7 +4,8 @@ export type AgentProviderValue =
   | "Anthropic"
   | "Google"
   | "Groq"
-  | "OpenRouter";
+  | "OpenRouter"
+  | "Custom";
 
 type AgentProviderOption = {
   value: AgentProviderValue;
@@ -56,6 +57,13 @@ export const agentProviderOptions: AgentProviderOption[] = [
     value: "OpenRouter",
     label: "OpenRouter",
     description: "Use your own OpenRouter API key.",
+    managed: false,
+  },
+  {
+    value: "Custom",
+    label: "Custom (OpenAI-compatible)",
+    description:
+      "Any provider with an OpenAI-compatible API (Together, DeepSeek, Mistral, Fireworks, your own server): enter its base URL, model name and API key.",
     managed: false,
   },
 ] as const;
@@ -342,6 +350,69 @@ You should:
 Answer only with direct reply to the user question, be concise, omit everything which is not directly relevant, focus on answering the question directly and do not redirect the user to read the content.
 
 If the available documents don't contain enough information to fully answer the query, explicitly state this and provide an answer based on what is available.`;
+
+export const CUSTOM_PROVIDER = "Custom";
+const MAX_CUSTOM_BASE_URL_LENGTH = 300;
+const MAX_CUSTOM_MODEL_LENGTH = 120;
+
+/** The Custom provider has no model list: the admin types the base URL and model name. */
+export function isCustomProvider(provider: string) {
+  return provider === CUSTOM_PROVIDER;
+}
+
+/**
+ * Checks the shape of a Custom provider's base URL and returns it without a trailing
+ * slash (a pasted ".../chat/completions" endpoint is cut back to the base). Only https is
+ * allowed; the server also checks that it does not lead to a private network.
+ */
+export function normalizeCustomBaseUrl(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
+  const text = typeof raw === "string" ? raw.trim() : "";
+
+  if (!text) {
+    return { ok: false, error: "Enter the provider's base URL, for example https://api.together.xyz/v1." };
+  }
+
+  if (text.length > MAX_CUSTOM_BASE_URL_LENGTH) {
+    return { ok: false, error: `The base URL must be ${MAX_CUSTOM_BASE_URL_LENGTH} characters or fewer.` };
+  }
+
+  let url: URL;
+
+  try {
+    url = new URL(text);
+  } catch {
+    return { ok: false, error: "The base URL is not a valid URL." };
+  }
+
+  if (url.protocol !== "https:") {
+    return { ok: false, error: "The base URL must start with https://." };
+  }
+
+  if (url.username || url.password || url.search || url.hash) {
+    return { ok: false, error: "The base URL cannot contain a login, query string or #fragment." };
+  }
+
+  const path = url.pathname.replace(/\/+$/, "").replace(/\/chat\/completions$/i, "");
+  return { ok: true, value: `${url.origin}${path}` };
+}
+
+/** A Custom provider's model name as the provider spells it, e.g. "deepseek-chat". */
+export function normalizeCustomModel(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
+  const text = typeof raw === "string" ? raw.trim() : "";
+
+  if (!text) {
+    return { ok: false, error: "Enter the model name, exactly as the provider lists it." };
+  }
+
+  if (text.length > MAX_CUSTOM_MODEL_LENGTH || !/^[\w.:/@+-]+$/.test(text)) {
+    return {
+      ok: false,
+      error: "The model name may use letters, numbers and . : / @ + - _ only (no spaces), up to 120 characters.",
+    };
+  }
+
+  return { ok: true, value: text };
+}
 
 export function getModelsForProvider(provider: string) {
   return agentModelCatalog.filter((model) => model.provider === provider);

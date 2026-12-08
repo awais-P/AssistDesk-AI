@@ -18,6 +18,20 @@ Entry template:
 
 ---
 
+## 2026-12-08 — Email ticket replies get through on Railway (Brevo fallback)
+**Module:** M1 – omnichannel email   **Author:** Muhammad Awais
+**Files:**
+- src/lib/mailer.ts
+- tests/unit/mail-fallback.test.ts (new, UT-92)
+
+**Fixed:** with a Gmail mailbox connected (or an inbox's own SMTP account), the agent's reply to an email ticket was sent only over SMTP (`smtp.gmail.com:465`). Railway Trial/Hobby block outgoing SMTP, so on the live site the reply timed out and the ticket showed "Reply … was not delivered".
+- `sendTicketReplyEmail` now tries the mailbox's SMTP first; if that fails and a platform sender is set (`BREVO_API_KEY`), the reply goes out through Brevo's HTTPS API from the verified `ASSISTDESK_SMTP_FROM` address, with **Reply-To** set to the connected support mailbox so the customer's answer still lands where AssistDesk reads it. A `[mailer] … own SMTP failed` warning is logged.
+- Without a platform sender the reply still fails with the SMTP error, as before.
+
+**Notes / follow-ups:** reading the Gmail mailbox uses IMAP (port 993), which Railway does not block.
+
+---
+
 ## 2026-12-08 — Widget email code (OTP): no false "We sent a code"
 **Module:** M4 – widget sessions / SEC-31 identity verification   **Author:** Muhammad Awais
 **Files:**

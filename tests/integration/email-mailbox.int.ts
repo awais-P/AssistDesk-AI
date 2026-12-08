@@ -76,7 +76,7 @@ function email(uid: number, { from = `Ali Raza <${customer}>`, subject = "Where 
 async function check() {
   const integration = await prisma.integration.findUniqueOrThrow({
     where: { id: integrationId },
-    select: { id: true, workspaceId: true, inboxId: true, name: true, provider: true, supportAddress: true, forwardingAddress: true, config: true },
+    select: { id: true, workspaceId: true, inboxId: true, agentId: true, name: true, provider: true, supportAddress: true, forwardingAddress: true, config: true },
   });
   return checkMailbox(integration);
 }

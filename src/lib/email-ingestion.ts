@@ -276,11 +276,14 @@ export async function ingestIncomingEmail({
   }
 }
 
-/** Runs the AI workflow for an ingested email (called after the webhook has answered). */
-export async function runEmailAutomation(result: EmailIngestResult) {
+/**
+ * Runs the AI workflow for an ingested email (called after the webhook has answered). The
+ * email connection's own AI agent answers; without one, the inbox's agent does.
+ */
+export async function runEmailAutomation(result: EmailIngestResult, agentId?: string | null) {
   if (result.outcome === "created") {
-    await processIncomingTicket(result.ticket.id);
+    await processIncomingTicket(result.ticket.id, { preferredAgentId: agentId ?? null });
   } else if (result.outcome === "threaded") {
-    await processTicketFollowUp(result.ticket.id);
+    await processTicketFollowUp(result.ticket.id, agentId ?? null);
   }
 }

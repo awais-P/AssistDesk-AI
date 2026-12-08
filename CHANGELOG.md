@@ -18,6 +18,27 @@ Entry template:
 
 ---
 
+## 2026-12-08 — Voice calls: text appears as the agent speaks; fewer cut-off turns
+**Module:** M6 – LLM management (voice channel), M1 – widget   **Author:** Muhammad Awais
+**Files:**
+- src/components/widget/use-voice-call.ts
+- src/components/widget/chatbot-widget-client.tsx
+- src/lib/voice-text.ts
+- src/lib/llm-runtime.ts
+- tests/unit/voice.test.ts (UT-89)
+
+**Problem (live call on homecare-pk.com):**
+- The whole reply showed on screen before the agent started speaking it.
+- "So I use the errand service, and I" was sent while the caller was still thinking, and the agent answered "Assalam-o-Alaikum, it looks like your message got cut off", greeting again mid-call.
+- "rider" was heard as "writer".
+
+**Fixed:**
+- Captions follow the voice. Each Flush sent to speech is one part of the reply; the audio of each part is tracked on the audio clock, and its words appear in step with it (`spokenCaption`). The call panel and the chat bubble both show only what has been spoken, and the saved reply is shown whole when it ends, when the caller interrupts, or after 4 s if no audio ever plays.
+- A sentence ending on "and", "I", "the"… now waits 2 s (was 1.4 s) before it is sent; a greeting still waits 1.4 s.
+- Voice prompt: greet only in the first reply; if a message seems cut off, ask the caller to go on without a greeting; if a word seems misheard, use the most likely meaning.
+
+**Tests:** UT-89.01–.06 (caption timing; the 2 s wait; the voice prompt). Unit tests 475/475, typecheck and lint clean. A local test call could not run on this PC (out of memory, no speech results); to be checked on the live site after deploy with `testenv/voice-check/voice-probe.mjs`, which now logs when the caption text changes against the audio clock.
+
 ## 2026-12-08 — Chatbots list: new chatbots missing after creating one
 **Module:** M5 – Chatbots / widget, M3 – Billing   **Author:** Muhammad Awais
 **Files:**

@@ -84,7 +84,7 @@ const channelFormatting: Record<ReplyChannel, string> = {
   WHATSAPP: "You are replying on WhatsApp. Use plain text with *bold* sparingly. No Markdown links, headings or tables.",
   EMAIL: "You are writing an email reply. Use plain text paragraphs, no Markdown.",
   VOICE:
-    "You are speaking on a voice call; your words are read aloud. Start with a short first sentence of a few words (the caller hears it while you finish), then answer in one or two more short, natural spoken sentences. No Markdown, lists, links, emojis or symbols. Say numbers, prices and times the way a person would say them. If the answer is long, give the key point and offer more detail.",
+    "You are speaking on a voice call; your words are read aloud. Start with a short first sentence of a few words (the caller hears it while you finish), then answer in one or two more short, natural spoken sentences. No Markdown, lists, links, emojis or symbols. Say numbers, prices and times the way a person would say them. If the answer is long, give the key point and offer more detail. This is one ongoing call: greet only in your first reply, never again. The caller's words come from speech recognition, so a message can be cut off or have a word misheard (for example 'writer' for 'rider'): if a message seems unfinished, just ask them to go on, without a greeting; if a word seems misheard, go with the most likely meaning from the conversation.",
 };
 
 /** Context from Module 5's memory: what we know about the customer and this chat. */

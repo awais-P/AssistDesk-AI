@@ -139,7 +139,13 @@ export function endOfTurnDelayMs(text: string) {
     return 0;
   }
 
-  if (OPENING_ONLY.test(joined) || TRAILING_FILLER.test(joined)) {
+  // A sentence that stops on "and", "I", "the"… is not finished: people think mid-sentence
+  // ("So I use the errand service, and I… got this issue"), so it waits the longest.
+  if (TRAILING_FILLER.test(joined)) {
+    return 2_000;
+  }
+
+  if (OPENING_ONLY.test(joined)) {
     return 1_400;
   }
 
@@ -151,6 +157,47 @@ export function endOfTurnDelayMs(text: string) {
 }
 
 /** Raw 16-bit little-endian PCM (Deepgram's linear16) to the -1..1 floats Web Audio plays. */
+/**
+ * Part of a voice reply, sent to speech with one Flush. Its audio plays from `startAt` to
+ * `endAt` (seconds on the AudioContext clock; `endAt` grows while audio is still arriving).
+ * `complete` is set when all of its audio has arrived (Deepgram's "Flushed").
+ */
+export type CaptionGroup = { text: string; startAt: number | null; endAt: number | null; complete: boolean };
+
+/** About how fast the agent speaks, to pace the words of a part whose audio is still arriving. */
+const CAPTION_CHARS_PER_SECOND = 14;
+
+/**
+ * The words of a voice reply that have been spoken by `now`, so the text on screen follows
+ * the voice instead of running ahead of it. Words of the part being spoken appear in step
+ * with its audio.
+ */
+export function spokenCaption(groups: CaptionGroup[], now: number) {
+  const shown: string[] = [];
+
+  for (const group of groups) {
+    const words = group.text.split(/\s+/).filter(Boolean);
+
+    if (group.startAt === null || group.endAt === null || now < group.startAt) {
+      break;
+    }
+
+    const estimated = group.text.length / CAPTION_CHARS_PER_SECOND;
+    const duration = group.complete ? group.endAt - group.startAt : Math.max(group.endAt - group.startAt, estimated);
+
+    if (group.complete && now >= group.endAt) {
+      shown.push(...words);
+      continue;
+    }
+
+    const fraction = duration > 0 ? Math.min(1, (now - group.startAt) / duration) : 1;
+    shown.push(...words.slice(0, Math.max(1, Math.ceil(fraction * words.length))));
+    break;
+  }
+
+  return shown.join(" ");
+}
+
 export function pcm16ToFloat32(buffer: ArrayBuffer) {
   const samples = new Int16Array(buffer, 0, Math.floor(buffer.byteLength / 2));
   const output = new Float32Array(samples.length);

@@ -35,6 +35,33 @@ type WidgetMessage = {
   rating?: number | null;
 };
 
+/**
+ * During a voice call, the AI replies to what the caller just said, which the chat holds back
+ * until they are spoken (`caption` comes from useVoiceCall). Null when nothing is held.
+ */
+function voiceHeldReply(messages: WidgetMessage[], caption: { said: string; text: string } | null) {
+  if (!caption) {
+    return null;
+  }
+
+  let lastCaller = -1;
+
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].sender === "USER") {
+      lastCaller = index;
+      break;
+    }
+  }
+
+  // Only once the caller's words are in the chat: until then the last reply is an older one.
+  if (lastCaller < 0 || messages[lastCaller].content.trim() !== caption.said.trim()) {
+    return null;
+  }
+
+  const ids = messages.slice(lastCaller + 1).filter((message) => message.sender === "AI").map((message) => message.id);
+  return ids.length > 0 ? { ids: new Set(ids), lastId: ids[ids.length - 1], text: caption.text } : null;
+}
+
 /** The team member's profile picture, or their initial when they have none. */
 function TeamAvatar({ name, url }: { name: string | null; url: string | null }) {
   const [broken, setBroken] = useState(false);
@@ -715,7 +742,7 @@ export function ChatbotWidgetClient({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, isSending, streamingReply]);
+  }, [messages, isSending, streamingReply, voice.caption?.text]);
 
   // Module 8 FE-1: the lead form is prefilled with what we already know about the visitor.
   const leadFieldValues = useMemo(() => {
@@ -1326,6 +1353,7 @@ export function ChatbotWidgetClient({
   const expiresInMs = sessionOpen && session?.expiresAt ? new Date(session.expiresAt).getTime() - now : null;
   const showExpiryWarning = expiresInMs !== null && expiresInMs > 0 && expiresInMs <= EXPIRY_WARNING_MS;
   const conversationEnded = Boolean(sessionToken) && session?.status === "CLOSED";
+  const heldReply = voiceHeldReply(messages, voice.caption);
 
   return (
     <div className="flex h-screen flex-col bg-white text-[#111827]">
@@ -1456,7 +1484,16 @@ export function ChatbotWidgetClient({
           </div>
         ) : null}
 
-        {messages.map((message) => {
+        {messages.map((listed) => {
+          // During a voice call the reply appears as it is spoken, not before.
+          const held = heldReply?.ids.has(listed.id) ?? false;
+
+          if (held && (listed.id !== heldReply?.lastId || !heldReply.text)) {
+            return null;
+          }
+
+          const message = held && heldReply ? { ...listed, content: heldReply.text } : listed;
+
           if (message.sender === DIVIDER_SENDER) {
             return (
               <div key={message.id} className="flex items-center gap-3 py-1 text-[11px] text-slate-400">

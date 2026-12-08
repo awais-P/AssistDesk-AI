@@ -28,6 +28,16 @@ import { WIDGET_SESSION_HEADER } from "./widget-constants";
 
 export const VISITOR_OTP_TTL_MS = 10 * 60 * 1000;
 export const MAX_VISITOR_OTP_ATTEMPTS = 5;
+/** After a code could not be emailed, the chat goes on unlinked; no new attempt for this long. */
+export const VISITOR_OTP_RETRY_AFTER_MS = 10 * 60 * 1000;
+const OTP_NOT_SENT_EVENT = "IDENTITY_VERIFICATION_NOT_SENT";
+const CLEARED_VERIFICATION = {
+  pendingVerifyContactId: null,
+  pendingVerifyEmail: null,
+  verifyCodeHash: null,
+  verifyCodeExpiresAt: null,
+  verifyAttempts: 0,
+};
 
 export function generateVisitorOtpCode() {
   return String(randomInt(100_000, 1_000_000));
@@ -192,6 +202,16 @@ export async function issueVisitorOtpChallenge({
     return null;
   }
 
+  // A code that could not be emailed a moment ago would fail again: the chat stays unlinked.
+  const recentFailure = await prisma.sessionEvent.findFirst({
+    where: { sessionId, type: OTP_NOT_SENT_EVENT, createdAt: { gte: new Date(Date.now() - VISITOR_OTP_RETRY_AFTER_MS) } },
+    select: { id: true },
+  });
+
+  if (recentFailure) {
+    return null;
+  }
+
   const code = generateVisitorOtpCode();
   const verifyCodeHash = hashVisitorOtp(sessionId, code);
   const verifyCodeExpiresAt = new Date(Date.now() + VISITOR_OTP_TTL_MS);
@@ -208,13 +228,6 @@ export async function issueVisitorOtpChallenge({
     select: { id: true },
   });
 
-  await recordSessionEvent({
-    workspaceId,
-    sessionId,
-    type: "IDENTITY_VERIFICATION_SENT",
-    detail: `Sent a verification code to ${maskEmail(targetEmail)} before linking customer history.`,
-  });
-
   const delivery = await sendVisitorOtpEmail({
     workspaceId,
     email: targetEmail,
@@ -223,13 +236,44 @@ export async function issueVisitorOtpChallenge({
   });
 
   if (delivery.status !== "SENT") {
+    // Never tell the customer a code was sent when it wasn't: the verification is dropped and
+    // the chat continues as a new conversation, without the earlier history linked.
     console.warn(`[widget-otp] OTP email not sent (${delivery.status}): ${delivery.error ?? "unknown"}`);
+    await prisma.chatSession.update({ where: { id: sessionId }, data: CLEARED_VERIFICATION, select: { id: true } });
+    await recordSessionEvent({
+      workspaceId,
+      sessionId,
+      type: OTP_NOT_SENT_EVENT,
+      detail: `Could not email a verification code to ${maskEmail(targetEmail)} (${delivery.status}); the chat continues without linking earlier history.`,
+    });
+    return null;
   }
+
+  await recordSessionEvent({
+    workspaceId,
+    sessionId,
+    type: "IDENTITY_VERIFICATION_SENT",
+    detail: `Sent a verification code to ${maskEmail(targetEmail)} before linking customer history.`,
+  });
 
   return {
     channel: "email" as const,
     maskedEmail: maskEmail(targetEmail),
   };
+}
+
+/**
+ * The visitor chose not to verify (no access to that inbox, or the code never came): the
+ * conversation goes on as a new one. Nothing from the earlier history is shown or linked.
+ */
+export async function skipVisitorOtpChallenge({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
+  await prisma.chatSession.update({ where: { id: sessionId }, data: CLEARED_VERIFICATION, select: { id: true } });
+  await recordSessionEvent({
+    workspaceId,
+    sessionId,
+    type: "IDENTITY_VERIFICATION_SKIPPED",
+    detail: "The visitor continued without verifying; earlier history was not linked.",
+  });
 }
 
 export async function verifyVisitorOtpChallenge({
@@ -465,18 +509,19 @@ export async function getSessionForMessage({
         verificationRequired !== null;
 
       if (!alreadyPendingSameContact) {
-        verificationRequired =
-          (await issueVisitorOtpChallenge({
-            sessionId: session.id,
-            workspaceId: chatbot.workspaceId,
-            targetContact: deferredVerifyContact,
-            submittedEmail,
-            brandName: chatbot.name,
-          })) ?? verificationRequired;
+        await issueVisitorOtpChallenge({
+          sessionId: session.id,
+          workspaceId: chatbot.workspaceId,
+          targetContact: deferredVerifyContact,
+          submittedEmail,
+          brandName: chatbot.name,
+        });
         session = await prisma.chatSession.findUniqueOrThrow({
           where: { id: session.id },
           include: sessionInclude,
         });
+        // Read back from the row: a code that could not be emailed leaves nothing pending.
+        verificationRequired = verificationPromptForSession(session);
       }
     } else if (contact && existing.contactId !== contact.id) {
       await recordSessionEvent({

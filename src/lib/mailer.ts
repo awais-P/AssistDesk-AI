@@ -518,14 +518,35 @@ export async function sendTicketReplyEmail({
         const headers = { "X-AssistDesk-Ticket": reference };
 
         if (ownSmtp) {
-          await createTransport(ownSmtp).sendMail({
-            from: { name: fromName, address: fromAddress },
-            to: ticket.requesterEmail,
-            replyTo: replyToAddress,
-            subject,
-            text,
-            headers,
-          });
+          try {
+            await createTransport(ownSmtp).sendMail({
+              from: { name: fromName, address: fromAddress },
+              to: ticket.requesterEmail,
+              replyTo: replyToAddress,
+              subject,
+              text,
+              headers,
+            });
+          } catch (smtpError) {
+            // Hosts such as Railway (Trial/Hobby) block outgoing SMTP, so a Gmail or inbox
+            // SMTP send times out there. The platform sender (Brevo's HTTPS API) delivers the
+            // reply instead, from its verified address; Reply-To keeps the customer's answer
+            // going to the mailbox AssistDesk reads.
+            if (!isPlatformEmailConfigured()) {
+              throw smtpError;
+            }
+
+            const smtpMessage = smtpError instanceof Error ? smtpError.message : String(smtpError);
+            console.warn(`[mailer] ${reference}: own SMTP failed (${smtpMessage}); sending through the platform sender.`);
+            await sendPlatformEmail({
+              to: [ticket.requesterEmail],
+              subject,
+              text,
+              fromName,
+              replyTo: connectedSupportAddress || fromAddress,
+              headers,
+            });
+          }
         } else {
           await sendPlatformEmail({
             to: [ticket.requesterEmail],

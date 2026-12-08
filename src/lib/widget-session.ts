@@ -31,6 +31,9 @@ export const MAX_VISITOR_OTP_ATTEMPTS = 5;
 /** After a code could not be emailed, the chat goes on unlinked; no new attempt for this long. */
 export const VISITOR_OTP_RETRY_AFTER_MS = 10 * 60 * 1000;
 const OTP_NOT_SENT_EVENT = "IDENTITY_VERIFICATION_NOT_SENT";
+const OTP_SKIPPED_EVENT = "IDENTITY_VERIFICATION_SKIPPED";
+/** A visitor who chose "continue without linking" is not asked again for this long. */
+export const VISITOR_OTP_SKIP_REMEMBER_MS = 24 * 60 * 60 * 1000;
 const CLEARED_VERIFICATION = {
   pendingVerifyContactId: null,
   pendingVerifyEmail: null,
@@ -212,6 +215,12 @@ export async function issueVisitorOtpChallenge({
     return null;
   }
 
+  // The visitor already said no to linking (in this chat, or earlier from the same browser):
+  // asking again on every message would be nagging. They can still verify on a later visit.
+  if (await visitorDeclinedVerification(sessionId)) {
+    return null;
+  }
+
   const code = generateVisitorOtpCode();
   const verifyCodeHash = hashVisitorOtp(sessionId, code);
   const verifyCodeExpiresAt = new Date(Date.now() + VISITOR_OTP_TTL_MS);
@@ -271,9 +280,37 @@ export async function skipVisitorOtpChallenge({ workspaceId, sessionId }: { work
   await recordSessionEvent({
     workspaceId,
     sessionId,
-    type: "IDENTITY_VERIFICATION_SKIPPED",
+    type: OTP_SKIPPED_EVENT,
     detail: "The visitor continued without verifying; earlier history was not linked.",
   });
+}
+
+/** True when this chat, or the same browser (visitorId) in the last 24 hours, skipped verification. */
+export async function visitorDeclinedVerification(sessionId: string) {
+  const session = await prisma.chatSession.findUnique({
+    where: { id: sessionId },
+    select: { workspaceId: true, visitorId: true, previousSessionId: true },
+  });
+
+  if (!session) {
+    return false;
+  }
+
+  const sameVisitor: Prisma.SessionEventWhereInput[] = [{ sessionId }];
+  if (session.previousSessionId) sameVisitor.push({ sessionId: session.previousSessionId });
+  if (session.visitorId) sameVisitor.push({ session: { visitorId: session.visitorId } });
+
+  const declined = await prisma.sessionEvent.findFirst({
+    where: {
+      workspaceId: session.workspaceId,
+      type: OTP_SKIPPED_EVENT,
+      createdAt: { gte: new Date(Date.now() - VISITOR_OTP_SKIP_REMEMBER_MS) },
+      OR: sameVisitor,
+    },
+    select: { id: true },
+  });
+
+  return Boolean(declined);
 }
 
 export async function verifyVisitorOtpChallenge({

@@ -398,7 +398,7 @@ export function DashboardSidebar({ user, hiddenSections = [] }: DashboardSidebar
 
               <div className="mt-1 space-y-0.5">
                 {dashboardItems
-                  .filter((item) => item.group === group && !hiddenSections.includes(item.section))
+                  .filter((item) => item.group === group && !item.hiddenFromMenu && !hiddenSections.includes(item.section))
                   .map((item) => {
                     const isTarget = targetHref === item.href;
                     const isActive = targetHref

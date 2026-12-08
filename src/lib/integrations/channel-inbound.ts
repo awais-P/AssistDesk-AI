@@ -31,6 +31,25 @@ const RATE_LIMIT_NOTICE =
  * the channel's idle policy), rate-limits it, stores the message and replies with
  * the AI agent, including memory from the customer's other channels.
  */
+
+/**
+ * WhatsApp has no pre-chat form, so the customer's email is asked for in the chat. An email
+ * typed in the chat joins the customer record (see handleChannelInbound), which links this WhatsApp chat to
+ * their emails and website chats.
+ */
+export const WHATSAPP_ASK_EMAIL =
+  "We do not have this customer's email address yet. After answering their message, politely ask once for their email address, so we can send confirmations and recognise them on our website and by email. Do not ask again if you already asked earlier in this conversation or they did not want to share it, and never hold back help until they share it.";
+
+/** The extra system prompt for a channel reply: on WhatsApp, ask for a missing email. */
+export function channelReplyPrompt(
+  extraSystemPrompt: string | null | undefined,
+  channel: "SLACK" | "WHATSAPP",
+  emailKnown: boolean,
+) {
+  const parts = [extraSystemPrompt, channel === "WHATSAPP" && !emailKnown ? WHATSAPP_ASK_EMAIL : null];
+  return parts.filter(Boolean).join(" ") || undefined;
+}
+
 export async function handleChannelInbound({
   integration,
   channel,
@@ -138,8 +157,11 @@ export async function handleChannelInbound({
 
   // Module 8 FE-2: an email typed in the chat joins the customer record, and buying
   // intent from a reachable customer creates (or updates) their lead.
+  let emailKnown = Boolean(contact?.email || session.customerEmail);
+
   try {
     const typed = extractContactDetails(text);
+    emailKnown ||= Boolean(typed.email);
 
     if (typed.email && contact && !contact.email) {
       await resolveContact(integration.workspaceId, { ...identity, email: typed.email }, channel);
@@ -204,7 +226,7 @@ export async function handleChannelInbound({
     workspaceId: integration.workspaceId,
     agent,
     channel,
-    extraSystemPrompt,
+    extraSystemPrompt: channelReplyPrompt(extraSystemPrompt, channel, emailKnown),
     logAction: `${channel}_REPLY`,
     logSummary: `${channel === "SLACK" ? "Slack" : "WhatsApp"} reply generated via ${integration.name}.`,
   });

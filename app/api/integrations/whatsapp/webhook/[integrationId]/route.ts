@@ -19,6 +19,29 @@ type WhatsAppWebhookRouteContext = {
   }>;
 };
 
+/** "+92•••••4567": enough to recognise a customer in the logs without printing the number. */
+function maskPhone(waId: string) {
+  return `+${waId.slice(0, 2)}•••••${waId.slice(-4)}`;
+}
+
+/**
+ * Phone number IDs of incoming customer messages in this payload. Status updates (sent,
+ * delivered, read) carry no messages and are left out.
+ */
+function inboundPhoneNumberIds(payload: Parameters<typeof parseWhatsAppMessages>[0]) {
+  const ids = new Set<string>();
+
+  for (const entry of payload.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field === "messages" && change.value?.messages?.length && change.value.metadata?.phone_number_id) {
+        ids.add(change.value.metadata.phone_number_id);
+      }
+    }
+  }
+
+  return ids;
+}
+
 async function findWhatsAppIntegration(integrationId: string) {
   return prisma.integration.findFirst({
     where: { id: integrationId, type: "WHATSAPP" },
@@ -61,6 +84,9 @@ export async function POST(request: Request, context: WhatsAppWebhookRouteContex
   const integration = await findWhatsAppIntegration(integrationId);
 
   if (!integration) {
+    console.warn(
+      `[whatsapp] Webhook for an unknown connection (${integrationId.slice(0, 40)}): the callback URL in Meta does not match a WhatsApp connection. Copy it again from Integrations.`,
+    );
     return NextResponse.json({ error: "Unknown integration." }, { status: 404 });
   }
 
@@ -74,6 +100,11 @@ export async function POST(request: Request, context: WhatsAppWebhookRouteContex
       signature: request.headers.get("x-hub-signature-256"),
     })
   ) {
+    console.warn(
+      config.appSecret
+        ? `[whatsapp] ${integration.name}: signature check failed. The App Secret saved in AssistDesk is not the Meta app's App Secret (App settings → Basic).`
+        : `[whatsapp] ${integration.name}: no App Secret saved, so the message cannot be checked. Add it under Integrations → WhatsApp.`,
+    );
     return NextResponse.json({ error: "Invalid signature." }, { status: 401 });
   }
 
@@ -85,11 +116,30 @@ export async function POST(request: Request, context: WhatsAppWebhookRouteContex
     return NextResponse.json({ error: "Invalid payload." }, { status: 400 });
   }
 
+  const incomingFor = inboundPhoneNumberIds(payload);
+
   if (!integration.isActive || !config.phoneNumberId || !config.accessToken) {
+    if (incomingFor.size > 0) {
+      console.warn(
+        `[whatsapp] ${integration.name}: message ignored because the connection is ${
+          !integration.isActive ? "switched off" : !config.phoneNumberId ? "missing its Phone number ID" : "missing its access token"
+        }.`,
+      );
+    }
     return NextResponse.json({ ok: true });
   }
 
   const { messages, unsupported } = parseWhatsAppMessages(payload, config.phoneNumberId);
+
+  if (incomingFor.size > 0 && !incomingFor.has(config.phoneNumberId)) {
+    console.warn(
+      `[whatsapp] ${integration.name}: message ignored. It was sent to phone number ID ${[...incomingFor].join(", ")}, but this connection is set to ${config.phoneNumberId}.`,
+    );
+  }
+
+  for (const message of [...messages, ...unsupported]) {
+    console.info(`[whatsapp] ${integration.name}: message from ${maskPhone(message.from)} received.`);
+  }
 
   // Meta retries webhooks that are slow to respond, so replies are sent after the ack.
   after(async () => {

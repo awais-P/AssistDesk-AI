@@ -18,6 +18,32 @@ Entry template:
 
 ---
 
+## 2026-12-09 — WhatsApp asks for email, booking slots, OTP skip remembered, workspace rename, menu trim
+**Module:** M1 / M2 / M5 / M10   **Author:** Muhammad Awais
+**Files:** src/lib/integrations/channel-inbound.ts, src/lib/tools/builtin-tools.ts, src/lib/widget-session.ts, app/api/settings/workspace-name/route.ts (new), app/dashboard/profile/page.tsx, src/components/dashboard/profile-form.tsx, src/components/dashboard/dashboard-config.ts, src/components/dashboard/dashboard-sidebar.tsx, tests/unit/whatsapp-email-and-otp-skip.test.ts (new, UT-96), tests/unit/otp-delivery.test.ts
+
+**Added:**
+- WhatsApp has no pre-chat form, so while the customer's email is unknown the agent is told to ask for it once (and not again if they decline). A typed email already joins the customer record.
+- Profile → Workspace: admins (Settings permission) can rename the workspace with a **Change** button; others see who can. Audited as `settings.updated`.
+
+**Fixed:**
+- The website chat asked for email verification again on every message after the visitor chose "Continue without linking". The skip is now remembered for that chat, the chat it continued from and the same browser for 24 hours. A returning visitor with a known email who has not skipped is still asked.
+- `check_availability` told the agent to use `startsAt` but not to hide it, so customers saw raw ISO times. The agent now shows only the readable labels and books the chosen slot with `book_appointment`.
+
+**Updated:** Refunds and Connectors are hidden from the sidebar for now (`hiddenFromMenu`); their pages still work by URL.
+
+**Notes:** for the agent to book, HomeCare Assistant → Actions must have **Book appointment** and **Check availability** ticked. A knowledge source that says "book in the app" steers it away from booking.
+
+---
+
+## 2026-12-09 — WhatsApp webhook explains dropped messages
+**Module:** M1 – omnichannel (WhatsApp)   **Author:** Muhammad Awais
+**Files:** app/api/integrations/whatsapp/webhook/[integrationId]/route.ts, tests/unit/whatsapp-webhook-logs.test.ts (new, UT-95)
+
+**Added:** the webhook used to drop a customer message without a trace when the callback URL pointed at an unknown connection, the App Secret did not match, the connection was switched off or had no token / Phone number ID, or the message was for another phone number ID. Each case now logs a `[whatsapp] …` line with the reason and the fix, and every received message logs `[whatsapp] <connection>: message from +92•••••4567 received.` (number masked). Status updates (sent, delivered, read) stay quiet. Failed replies were already logged with Meta's error (e.g. an expired access token).
+
+---
+
 ## 2026-12-09 — Brevo sends are logged with their message id
 **Module:** M1 – omnichannel email   **Author:** Muhammad Awais
 **Files:** src/lib/mailer.ts, tests/unit/mail-fallback.test.ts (UT-92.01 extended)

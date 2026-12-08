@@ -13,6 +13,8 @@ type ProfileFormProps = {
   role: string;
   roleDescription: string;
   workspaceName: string;
+  /** Admins (settings.manage) can rename the workspace here. */
+  canRenameWorkspace?: boolean;
   mustChangePassword: boolean;
   focusPasswordCard: boolean;
 };
@@ -228,6 +230,130 @@ function ChangePasswordCard({
   );
 }
 
+function WorkspaceNameCard({ workspaceName, canRename }: { workspaceName: string; canRename: boolean }) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(workspaceName);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  const invalid = !trimmed ? "Enter a workspace name." : trimmed.length > 120 ? "Keep it to 120 characters or fewer." : "";
+
+  useEffect(() => {
+    if (!editing) {
+      setValue(workspaceName);
+    }
+  }, [workspaceName, editing]);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (invalid || saving) {
+      setError(invalid);
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+
+    try {
+      const response = await fetch("/api/settings/workspace-name", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceName: trimmed }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+
+      if (!response.ok) {
+        setError(data.error ?? "Couldn't rename the workspace. Please try again.");
+        return;
+      }
+
+      setEditing(false);
+      setSaved(true);
+      router.refresh();
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-medium text-white">Workspace Name</p>
+        {canRename && !editing ? (
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(true);
+              setSaved(false);
+            }}
+            className="text-xs font-medium text-slate-300 underline-offset-4 hover:text-white hover:underline"
+          >
+            Change
+          </button>
+        ) : null}
+      </div>
+      {editing ? (
+        <form className="mt-3 space-y-3" onSubmit={save} noValidate>
+          <label htmlFor="workspace-name" className="sr-only">
+            Workspace name
+          </label>
+          <input
+            id="workspace-name"
+            value={value}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setError("");
+            }}
+            maxLength={120}
+            autoFocus
+            className={`${inputClass} ${error ? "border-red-500/60" : "border-white/10"}`}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "workspace-name-error" : undefined}
+          />
+          {error ? (
+            <p id="workspace-name-error" className="text-xs text-red-400">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={saving || trimmed === workspaceName}
+              className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-black transition disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? "Saving..." : "Save name"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setValue(workspaceName);
+                setError("");
+              }}
+              className="rounded-full border border-white/15 px-4 py-2 text-sm text-slate-300 transition hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <p className="mt-2 text-sm text-slate-400">{workspaceName}</p>
+          {saved ? <p className="mt-2 text-xs text-emerald-400">Workspace renamed.</p> : null}
+          {!canRename ? (
+            <p className="mt-2 text-xs text-slate-500">Only workspace admins can rename the workspace.</p>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ProfileForm({
   fullName,
   email,
@@ -236,6 +362,7 @@ export function ProfileForm({
   role,
   roleDescription,
   workspaceName,
+  canRenameWorkspace = false,
   mustChangePassword,
   focusPasswordCard,
 }: ProfileFormProps) {
@@ -556,10 +683,7 @@ export function ProfileForm({
         <section className="h-fit rounded-[20px] border border-white/10 bg-[#0a0a0a] p-6">
           <h2 className="text-sm font-semibold text-slate-400">Workspace</h2>
           <div className="mt-5 space-y-4">
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-              <p className="text-sm font-medium text-white">Workspace Name</p>
-              <p className="mt-2 text-sm text-slate-400">{workspaceName}</p>
-            </div>
+            <WorkspaceNameCard workspaceName={workspaceName} canRename={canRenameWorkspace} />
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
               <p className="text-sm font-medium text-white">
                 Your Access: {formatRole(role)}

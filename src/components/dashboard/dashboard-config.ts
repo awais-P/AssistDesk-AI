@@ -7,6 +7,8 @@ export type DashboardItem = {
   group: string;
   /** Only highlight this item on an exact path match (nested routes don't count). */
   exact?: boolean;
+  /** Left out of the sidebar menu for now; the page still works at its address. */
+  hiddenFromMenu?: boolean;
 };
 
 export const dashboardItems: DashboardItem[] = [
@@ -82,6 +84,7 @@ export const dashboardItems: DashboardItem[] = [
       "Refund requests the AI collected in chat, waiting for your team to approve or decline.",
     moduleLabel: "Module 2 - Agentic Tools",
     group: "Main",
+    hiddenFromMenu: true,
   },
   {
     href: "/dashboard/analytics",
@@ -225,6 +228,7 @@ export const dashboardItems: DashboardItem[] = [
     description: "Connect HubSpot (CRM) and Shopify (online store): leads sync to the CRM and the AI can look up orders.",
     moduleLabel: "Module 11 - Integrations & System Customization",
     group: "Settings",
+    hiddenFromMenu: true,
   },
   {
     href: "/dashboard/billing",

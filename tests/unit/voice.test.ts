@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildPrompt } from "@/src/lib/llm-runtime";
 import { VOICE_ACKNOWLEDGEMENTS, isVoiceConfigured, mintVoiceToken, voiceAcknowledgements, voiceConnectionUrls } from "@/src/lib/voice";
-import { createPhraseChunker, pcm16ToFloat32, speakableText } from "@/src/lib/voice-text";
+import { createPhraseChunker, endOfTurnDelayMs, isLikelyEcho, pcm16ToFloat32, speakableText, voiceWords } from "@/src/lib/voice-text";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -146,5 +146,42 @@ describe("UT-67 voice channel (M6 FE-6..8, FR-16.6)", () => {
     expect(endpointing()).toBe("200");
     vi.stubEnv("ASSISTDESK_VOICE_ENDPOINTING_MS", "fast");
     expect(endpointing()).toBe("200");
+  });
+});
+
+describe("UT-88 voice call turn taking (M6 FE-7, FE-8): echo, pauses and interruptions", () => {
+  it("UT-88.01 the agent's own voice picked up by the microphone is recognised as echo", () => {
+    const spoken = "Hi there, welcome to Northwind Gadgets. How can I help you today?";
+    expect(isLikelyEcho("How can I help you", spoken)).toBe(true);
+    expect(isLikelyEcho("welcome to Northwind gadgets", spoken)).toBe(true);
+    expect(isLikelyEcho("Okay", "Okay.")).toBe(true);
+  });
+
+  it("UT-88.02 the caller's own words are not taken for echo, even while the agent speaks", () => {
+    const spoken = "Hi there, welcome to Northwind Gadgets. How can I help you today?";
+    expect(isLikelyEcho("I want to know about home nursing prices", spoken)).toBe(false);
+    expect(isLikelyEcho("stop, what are your opening hours", spoken)).toBe(false);
+    expect(isLikelyEcho("anything", "")).toBe(false);
+    expect(isLikelyEcho("", spoken)).toBe(false);
+  });
+
+  it("UT-88.03 a greeting or an unfinished phrase waits longer before the turn is sent, so the caller can go on", () => {
+    expect(endOfTurnDelayMs("Hello.")).toBeGreaterThanOrEqual(1_000);
+    expect(endOfTurnDelayMs("Assalam o alaikum")).toBeGreaterThanOrEqual(1_000);
+    expect(endOfTurnDelayMs("I want to know about your service and")).toBeGreaterThanOrEqual(1_000);
+    expect(endOfTurnDelayMs("I want to book an appointment for")).toBeGreaterThanOrEqual(1_000);
+  });
+
+  it("UT-88.04 a finished question is answered quickly; a full sentence after a short wait", () => {
+    expect(endOfTurnDelayMs("How much does it cost per day?")).toBeLessThan(500);
+    const sentence = endOfTurnDelayMs("I want to know about your home nursing service.");
+    expect(sentence).toBeGreaterThan(endOfTurnDelayMs("How much does it cost per day?"));
+    expect(sentence).toBeLessThan(1_000);
+    expect(endOfTurnDelayMs("")).toBe(0);
+  });
+
+  it("UT-88.05 words are compared without case or punctuation", () => {
+    expect(voiceWords("Hi there, HOW can I help?")).toEqual(["hi", "there", "how", "can", "i", "help"]);
+    expect(voiceWords("I'm fine — thanks!")).toEqual(["i'm", "fine", "thanks"]);
   });
 });

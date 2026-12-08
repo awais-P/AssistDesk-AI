@@ -97,12 +97,6 @@ export async function POST(request: Request) {
   }
 
   // Module 3: plan limit.
-  const planCheck = await checkLimit(session.user.workspaceId, "chatbots");
-
-  if (!planCheck.allowed) {
-    return NextResponse.json({ error: limitMessage("chatbots", planCheck), code: "plan_limit" }, { status: 402 });
-  }
-
   const parsed = await readJsonObject(request);
 
   if (!parsed.ok) {
@@ -110,6 +104,15 @@ export async function POST(request: Request) {
   }
 
   const body = parsed.body as ChatbotPayload;
+
+  // The plan limit caps how many chatbots exist; saving an existing one is always allowed.
+  if (!body.id) {
+    const planCheck = await checkLimit(session.user.workspaceId, "chatbots");
+
+    if (!planCheck.allowed) {
+      return NextResponse.json({ error: limitMessage("chatbots", planCheck), code: "plan_limit" }, { status: 402 });
+    }
+  }
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const agentId = typeof body.agentId === "string" ? body.agentId.trim() : "";
 

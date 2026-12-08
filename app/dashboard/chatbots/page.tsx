@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { ChatbotsWorkspace } from "@/src/components/dashboard/chatbots-workspace";
@@ -39,8 +40,9 @@ async function AsyncChatbotsContent({ workspaceId }: { workspaceId: string }) {
           },
         },
       },
+      // Newest first, so a chatbot that was just created is at the top of the list.
       orderBy: {
-        createdAt: "asc",
+        createdAt: "desc",
       },
       take: 100,
     }),
@@ -61,6 +63,7 @@ async function AsyncChatbotsContent({ workspaceId }: { workspaceId: string }) {
 
   return (
     <ChatbotsWorkspace
+      renderId={randomUUID()}
       initialChatbots={chatbots.map((chatbot) => ({
         id: chatbot.id,
         name: chatbot.name,

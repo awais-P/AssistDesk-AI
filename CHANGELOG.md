@@ -18,6 +18,59 @@ Entry template:
 
 ---
 
+## 2026-12-08 — Chatbots list: new chatbots missing after creating one
+**Module:** M5 – Chatbots / widget, M3 – Billing   **Author:** Muhammad Awais
+**Files:**
+- app/dashboard/chatbots/page.tsx
+- src/components/dashboard/chatbots-workspace.tsx
+- src/components/dashboard/dashboard-sidebar.tsx
+- app/api/chatbots/route.ts
+- tests/integration/chatbot-limit.int.ts (new, IT-43)
+
+**Problem:** after creating a chatbot, the Chatbots page still seemed to show only the first (default) one.
+
+**Causes:**
+- On the live site the new chatbot took minutes to appear. The sidebar links used `prefetch={true}`, and Next.js 15.5 keeps a fully prefetched page for 5 minutes (`staleTimes.static` = 300 s). Opening Chatbots from the sidebar showed that copy, and the same applied to every sidebar page (Tickets, Leads, ...). Development mode does not prefetch, which is why it did not show up locally.
+- Creating a chatbot opens its settings page. Going Back made Next.js reuse the list it had cached before, so the new chatbot was missing until a full reload.
+- The list was oldest-first and every card was about 680 px tall (the whole embed code was always shown). Only the first chatbot fitted on screen, and new ones were at the very bottom.
+- Side bug: the plan limit was also checked when saving an existing chatbot, so a workspace at its limit could not edit its chatbot.
+
+**Fixed:**
+- Sidebar links use the default prefetch: only the loading screen is prefetched, and the page data is fetched fresh on every click.
+- Each server render of the list carries a render id. If the page shows a render id it has already shown (a cached copy from Back), it fetches the list again, and fresh server data replaces what is on screen.
+- Newest chatbots first; the header shows the count ("12 chatbots, newest first.").
+- The embed code is folded under "Show embed code" (the copy button stays), so cards are about 490 px tall.
+- `POST /api/chatbots` checks the plan limit only when creating.
+
+**Tests:** IT-43.01–.03 (first chatbot allowed on Free; a second is refused with `plan_limit`; editing the existing one still works at the limit — this one failed before the fix). Checked in the browser on the demo: created a chatbot, pressed Back, the new chatbot is at the top. Typecheck clean, unit tests 469/469.
+
+## 2026-12-08 — Voice calls: no more cut-off speech, echo loops or repeated greetings
+**Module:** M6 – LLM & fast inference (voice, FE-7/FE-8)   **Author:** Claude (with Muhammad Awais)
+**Files:**
+- src/components/widget/use-voice-call.ts
+- src/lib/voice-text.ts
+- src/lib/voice.ts
+- tests/unit/voice.test.ts (UT-88.01–.05)
+
+**Problem (reported on the live site www.homecare-pk.com):** during a call the status flipped between listening and speaking, the voice stopped after a word or two, the assistant kept saying "How can I help you today?", and "Got it" was heard on every turn.
+
+**Reproduced** with a headless Chrome probe that uses a recorded caller as the microphone (`testenv/voice-check/voice-probe.mjs`). Causes found:
+1. A pause of 0.2 s ended the caller's turn, so "Hello… I want to know about… How much is it?" became three questions. Each was answered separately ("Hi there… How can I help you today?") and each new piece cut off the previous answer.
+2. The "Okay / Sure / Got it" acknowledgement was timed from the caller's last word, which had always passed, so it played at once on every turn.
+3. With speakers, the microphone hears the agent; browsers don't reliably cancel echo for Web Audio. Two heard words counted as an interruption, so the agent stopped itself and then answered its own words.
+4. After an interruption, audio stayed muted until Deepgram confirmed "Cleared"; if that was lost the agent stayed silent.
+
+**Fixed:**
+- **End of turn:** after a pause the turn is sent only if the caller doesn't go on. The wait is 0.35 s after a question, 0.65 s after a sentence, and 1.4 s after a greeting or an unfinished phrase ("…and", "…for"). New words cancel the wait (`endOfTurnDelayMs`).
+- **Echo:** words that mostly match what the agent just said are ignored while it speaks and for 1.2 s after (`isLikelyEcho`). Interrupting the agent needs 3 real words.
+- **Acknowledgement:** only if the answer hasn't started 1.1 s after the turn, never on two turns in a row; "Got it." replaced by "One moment."
+- **Smoother audio:** the playback buffer grows (0.1 s up to 0.7 s) when audio runs dry mid-reply on a slow computer or network. The status stays "speaking" until all flushed audio has arrived and played.
+- **Mute after interruption** ends on "Cleared", on the speech connection closing, or after 2 s.
+
+**Tests:** `voice.test.ts` 14/14 (new UT-88.01–.05); full unit suite 469/469; `tsc` and ESLint clean. A local end-to-end probe confirmed the new turn taking and echo handling. Timing could not be judged locally because this PC was out of memory. Re-run the probe on the live site after deploying.
+
+---
+
 ## 2026-12-07 — Landing page fixes; final report checked against the template
 **Module:** M7 (public pages)   **Author:** Claude (with Muhammad Awais)
 **Files:** `src/components/landing/landing-nav.tsx`, `src/components/landing/effects.tsx`, `src/components/landing/sections.tsx`, `app/page.tsx`, `app/landing.css`

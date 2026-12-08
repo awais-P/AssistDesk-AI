@@ -90,6 +90,66 @@ export function createPhraseChunker({ quickStart = false }: { quickStart?: boole
   };
 }
 
+// ------------------------------------------------------------------ turn taking
+
+/** Lower-case words without punctuation, for comparing what was heard with what was said. */
+export function voiceWords(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}'\s]/gu, " ")
+    .split(/\s+/)
+    .map((word) => word.replace(/^'+|'+$/g, ""))
+    .filter(Boolean);
+}
+
+/**
+ * True when what the microphone picked up is (mostly) the agent's own voice coming back
+ * from the speakers: most of the heard words are words the agent has just said. Browsers'
+ * echo cancellation does not reliably remove audio played with Web Audio, so without this
+ * the agent "hears" itself, stops mid-sentence (barge-in) and answers its own words.
+ */
+export function isLikelyEcho(heard: string, spoken: string) {
+  const heardWords = voiceWords(heard);
+  const spokenWords = new Set(voiceWords(spoken));
+
+  if (heardWords.length === 0 || spokenWords.size === 0) {
+    return false;
+  }
+
+  const matching = heardWords.filter((word) => spokenWords.has(word)).length;
+  return matching / heardWords.length >= 0.6;
+}
+
+/** A greeting on its own ("Hello.", "Hi there", "Assalam o alaikum"): the caller usually goes on. */
+const OPENING_ONLY = /^(?:hi+|hello+|hey+|hiya|yo|good\s+(?:morning|afternoon|evening)|(?:as+alam+u?\s*o?\s*alaikum|as+alam+|salam+|aoa))(?:\s+(?:there|team|everyone|sir|ji))?$/;
+/** Fillers that start a sentence rather than finish one. */
+const TRAILING_FILLER = /(?:^|\s)(?:and|but|so|because|or|um+|uh+|er+|like|the|a|an|to|of|for|with|my|i|i'm|is|are|if|then)$/;
+
+/**
+ * How long to wait after the speech engine reports a pause before treating the caller's turn
+ * as finished. People pause inside a sentence ("Hello… I want to ask about…"); answering at
+ * the first short pause cut their question into pieces, each answered separately and each
+ * interrupting the previous answer. New words during the wait cancel it.
+ */
+export function endOfTurnDelayMs(text: string) {
+  const words = voiceWords(text);
+  const joined = words.join(" ");
+
+  if (words.length === 0) {
+    return 0;
+  }
+
+  if (OPENING_ONLY.test(joined) || TRAILING_FILLER.test(joined)) {
+    return 1_400;
+  }
+
+  if (/\?\s*$/.test(text.trim())) {
+    return 350;
+  }
+
+  return words.length <= 2 ? 900 : 650;
+}
+
 /** Raw 16-bit little-endian PCM (Deepgram's linear16) to the -1..1 floats Web Audio plays. */
 export function pcm16ToFloat32(buffer: ArrayBuffer) {
   const samples = new Int16Array(buffer, 0, Math.floor(buffer.byteLength / 2));

@@ -407,10 +407,12 @@ export function DashboardSidebar({ user, hiddenSections = [] }: DashboardSidebar
                     const isPendingThis = isTarget && isPending && item.href !== pathname;
 
                     return (
+                      // Default prefetch on purpose: prefetch={true} keeps a whole page for 5 minutes, so
+                      // a chatbot, ticket or lead added meanwhile was missing when the page was opened.
+                      // The default prefetches only the loading screen and fetches the data on click.
                       <Link
                         key={item.href}
                         href={item.href}
-                        prefetch={true}
                         aria-current={isActive ? "page" : undefined}
                         onClick={(event) => {
                           setDrawerOpenedOn(null);
@@ -453,7 +455,6 @@ export function DashboardSidebar({ user, hiddenSections = [] }: DashboardSidebar
           <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-2.5 py-2">
             <Link
               href="/dashboard/profile"
-              prefetch={true}
               title={user.email}
               onClick={(event) => {
                 setDrawerOpenedOn(null);

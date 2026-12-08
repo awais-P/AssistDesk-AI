@@ -18,6 +18,15 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Brevo sends are logged with their message id
+**Module:** M1 – omnichannel email   **Author:** Muhammad Awais
+**Files:** src/lib/mailer.ts, tests/unit/mail-fallback.test.ts (UT-92.01 extended)
+
+**Added:** every email Brevo accepts is logged as `[mailer] Brevo accepted "<subject>" to jo***@domain (201, id <message id>)`, recipient masked, so a sent email can be traced in Brevo → Transactional → Logs. Before, a successful Brevo send left no trace in the Railway logs.
+**Fixed:** in the ticket-reply fallback, a platform sender that reports "not configured" now counts as a failure instead of being marked as sent.
+
+---
+
 ## 2026-12-09 — Email tickets use the email connection's AI agent
 **Module:** M1 – omnichannel email   **Author:** Muhammad Awais
 **Files:**

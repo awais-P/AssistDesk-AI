@@ -68,6 +68,12 @@ function platformFromAddress() {
   return process.env.ASSISTDESK_SMTP_FROM?.trim() || `notifications@${getEmailDomain()}`;
 }
 
+/** "jo***@example.com": enough to recognise a recipient in the logs without printing it. */
+function maskAddress(email: string) {
+  const [name, domain] = email.split("@");
+  return domain ? `${name.slice(0, 2)}***@${domain}` : "***";
+}
+
 function brevoApiKey() {
   return process.env.BREVO_API_KEY?.trim() || null;
 }
@@ -112,6 +118,11 @@ async function sendPlatformEmail(message: PlatformEmail): Promise<boolean> {
       throw new Error(`Brevo refused the email (${response.status}): ${body?.message ?? response.statusText}`);
     }
 
+    // Brevo's message id lets an email be found in Brevo → Transactional → Logs.
+    const accepted = (await response.json().catch(() => null)) as { messageId?: string } | null;
+    console.info(
+      `[mailer] Brevo accepted "${message.subject.slice(0, 80)}" to ${message.to.map(maskAddress).join(", ")} (${response.status}, id ${accepted?.messageId ?? "none"}).`,
+    );
     return true;
   }
 
@@ -538,7 +549,7 @@ export async function sendTicketReplyEmail({
 
             const smtpMessage = smtpError instanceof Error ? smtpError.message : String(smtpError);
             console.warn(`[mailer] ${reference}: own SMTP failed (${smtpMessage}); sending through the platform sender.`);
-            await sendPlatformEmail({
+            const sent = await sendPlatformEmail({
               to: [ticket.requesterEmail],
               subject,
               text,
@@ -546,6 +557,10 @@ export async function sendTicketReplyEmail({
               replyTo: connectedSupportAddress || fromAddress,
               headers,
             });
+
+            if (!sent) {
+              throw new Error(`Own SMTP failed (${smtpMessage}) and no platform sender is configured.`);
+            }
           }
         } else {
           await sendPlatformEmail({

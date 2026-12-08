@@ -49,15 +49,17 @@ function ticketWithGmail() {
 describe("UT-92 ticket replies fall back to the platform sender when SMTP is blocked", () => {
   let fetchSpy: ReturnType<typeof vi.fn>;
   let messageUpdate: ReturnType<typeof vi.spyOn>;
+  let info: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     smtp.fail = true;
     smtpSends.length = 0;
     vi.stubEnv("BREVO_API_KEY", "fake-brevo-key-for-tests");
     vi.stubEnv("ASSISTDESK_SMTP_FROM", "verified-sender@example.com");
-    fetchSpy = vi.fn(async () => new Response(JSON.stringify({ messageId: "brevo" }), { status: 201 }));
+    fetchSpy = vi.fn(async () => new Response(JSON.stringify({ messageId: "<brevo-test-id@smtp-relay.mailin.fr>" }), { status: 201 }));
     vi.stubGlobal("fetch", fetchSpy);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(prisma.ticket, "findUnique").mockResolvedValue(ticketWithGmail() as never);
     messageUpdate = vi.spyOn(prisma.ticketMessage, "update").mockResolvedValue({ id: "msg_1" } as never);
@@ -81,6 +83,12 @@ describe("UT-92 ticket replies fall back to the platform sender when SMTP is blo
     expect(body.to).toEqual([{ email: "customer-test@example.com" }]);
     expect(body.subject).toBe("Re: Where is my order [AD-7]");
     expect(messageUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { deliveryStatus: "SENT", deliveryError: null } }));
+    // Brevo's message id is logged (recipient masked) so the email can be found in Brevo's logs.
+    const logged = info.mock.calls.map((call: unknown[]) => String(call[0])).join(" | ");
+    expect(logged).toContain("Brevo accepted");
+    expect(logged).toContain("<brevo-test-id@smtp-relay.mailin.fr>");
+    expect(logged).toContain("cu***@example.com");
+    expect(logged).not.toContain("customer-test@example.com");
   });
 
   it("UT-92.02 uses the Gmail mailbox itself when SMTP works (no Brevo call)", async () => {

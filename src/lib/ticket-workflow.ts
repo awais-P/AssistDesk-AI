@@ -467,7 +467,7 @@ async function generateTicketAiReply(ticket: ReplyTicket, agent: TicketAgent) {
  * answered on this ticket, they own it (like a chat in human takeover) and the AI
  * stays quiet; otherwise the AI answers the follow-up with the whole thread in mind.
  */
-export async function processTicketFollowUp(ticketId: string) {
+export async function processTicketFollowUp(ticketId: string, preferredAgentId?: string | null) {
   const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
 
   if (!ticket || ticket.status === "CLOSED") {
@@ -507,7 +507,7 @@ export async function processTicketFollowUp(ticketId: string) {
     return { processed: false, reason: "Handled by a human." };
   }
 
-  const agent = await findTicketAgent(ticket);
+  const agent = await findTicketAgent(ticket, preferredAgentId);
 
   if (!agent) {
     return { processed: false, reason: "No active AI agent found." };

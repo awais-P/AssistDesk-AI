@@ -18,6 +18,17 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Email tickets use the email connection's AI agent
+**Module:** M1 – omnichannel email   **Author:** Muhammad Awais
+**Files:**
+- src/lib/email-ingestion.ts, src/lib/email-mailbox.ts, app/api/integrations/email/inbound/route.ts, src/lib/ticket-workflow.ts
+- tests/unit/email-agent.test.ts (new, UT-94), tests/integration/email-mailbox.int.ts (select includes agentId)
+
+**Fixed:** the **AI Agent** chosen on an Email connection (Integrations → Edit Email) was ignored. Emails were answered by the agent linked to the inbox (the demo "Store Assistant" on the Support inbox) or the first active agent, so an email about HomeCare was answered by an agent without HomeCare knowledge: confidence 0, reply kept as a draft, ticket handed to a person.
+- `runEmailAutomation(result, agentId)` now passes the connection's agent as `preferredAgentId` to `processIncomingTicket`, and `processTicketFollowUp` takes it too, so new emails and replies are both answered by the chosen agent. Without a chosen agent the inbox's agent is used, as before.
+
+---
+
 ## 2026-12-09 — Custom (OpenAI-compatible) AI provider for agents
 **Module:** M1 – AI agents / M2 – agent engine   **Author:** Muhammad Awais
 **Files:**

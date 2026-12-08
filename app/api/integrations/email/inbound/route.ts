@@ -75,6 +75,7 @@ export async function POST(request: Request) {
       id: true,
       workspaceId: true,
       inboxId: true,
+      agentId: true,
       supportAddress: true,
       forwardingAddress: true,
     },
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
 
   after(async () => {
     try {
-      await runEmailAutomation(result);
+      await runEmailAutomation(result, integration.agentId);
     } catch (error) {
       console.error("[email] AI workflow failed:", error);
     }

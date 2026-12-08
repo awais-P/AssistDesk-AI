@@ -28,6 +28,7 @@ type MailboxIntegration = {
   id: string;
   workspaceId: string;
   inboxId: string | null;
+  agentId: string | null;
   name: string;
   provider: string;
   supportAddress: string | null;
@@ -246,7 +247,7 @@ export async function checkMailbox(integration: MailboxIntegration) {
         });
         received += result.outcome === "duplicate" ? 0 : 1;
         console.info(`[email] ${integration.name}: email from ${fromEmail} → ticket #${result.ticket.ticketNumber} (${result.outcome}).`);
-        await runEmailAutomation(result).catch((error) => console.error("[email] AI workflow failed:", error));
+        await runEmailAutomation(result, integration.agentId).catch((error) => console.error("[email] AI workflow failed:", error));
       }
     } catch (error) {
       console.error(`[email] ${integration.name}: could not process email ${uid}:`, error);
@@ -268,6 +269,7 @@ export async function checkAllMailboxes() {
       id: true,
       workspaceId: true,
       inboxId: true,
+      agentId: true,
       name: true,
       provider: true,
       supportAddress: true,

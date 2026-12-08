@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REPLY_STREAM_ACCEPT, isReplyStream, readReplyStream } from "@/src/lib/reply-stream-client";
-import { createPhraseChunker, endOfTurnDelayMs, isLikelyEcho, pcm16ToFloat32, speakableText, voiceWords } from "@/src/lib/voice-text";
+import { type CaptionGroup, createPhraseChunker, endOfTurnDelayMs, isLikelyEcho, pcm16ToFloat32, speakableText, spokenCaption, voiceWords } from "@/src/lib/voice-text";
 import { WIDGET_SESSION_HEADER, WIDGET_TOKEN_HEADER } from "@/src/lib/widget-constants";
 
 /**
@@ -131,6 +131,26 @@ export function useVoiceCall({
   const [error, setError] = useState("");
   const [muted, setMuted] = useState(false);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
+  /**
+   * The agent's reply as far as it has been spoken, while a voice turn is in progress (null
+   * otherwise). The chat shows this instead of the whole reply, so the text follows the voice.
+   */
+  const [caption, setCaption] = useState<{ said: string; text: string } | null>(null);
+  const captionRef = useRef<{
+    turnId: string | null;
+    said: string;
+    /** Parts of the reply in the order they were sent to speech (one per Flush). */
+    groups: CaptionGroup[];
+    /** Parts already flushed: new text starts a new part. */
+    sealed: number;
+    /** Parts whose audio has fully arrived ("Flushed"). */
+    flushed: number;
+    /** The saved reply, shown whole when it has been spoken. */
+    final: string | null;
+    shown: string;
+    doneAt: number | null;
+    timer: number | undefined;
+  }>({ turnId: null, said: "", groups: [], sealed: 0, flushed: 0, final: null, shown: "", doneAt: null, timer: undefined });
 
   // Everything the call needs between events lives in refs (no re-render per audio frame).
   const call = useRef<{
@@ -288,6 +308,66 @@ export function useVoiceCall({
     state.recentSpoken = `${state.recentSpoken} ${text}`.slice(-1_200);
   }, []);
 
+  const showAgentTurn = useCallback((id: string, text: string) => {
+    setTurns((current) => [...current.filter((item) => item.id !== id), ...(text ? [{ id, role: "agent" as const, text }] : [])]);
+  }, []);
+
+  /** Shows the whole reply and stops following the voice. */
+  const finishCaption = useCallback(() => {
+    const captions = captionRef.current;
+    window.clearInterval(captions.timer);
+    captions.timer = undefined;
+
+    if (captions.turnId) {
+      const whole = captions.final ?? captions.groups.map((group) => group.text).join(" ");
+      showAgentTurn(captions.turnId, whole);
+    }
+
+    captions.turnId = null;
+    setCaption(null);
+  }, [showAgentTurn]);
+
+  /** Shows as much of the reply as has been spoken (runs every 100 ms during a reply). */
+  const tickCaption = useCallback(() => {
+    const captions = captionRef.current;
+    const state = call.current;
+
+    if (!captions.turnId || !state.audio) {
+      return;
+    }
+
+    // No audio at all for a finished reply (speech failed): show the text anyway.
+    if (
+      captions.doneAt !== null &&
+      state.sources.size === 0 &&
+      !captions.groups.some((group) => group.startAt !== null) &&
+      performance.now() - captions.doneAt > 4_000
+    ) {
+      finishCaption();
+      return;
+    }
+
+    const text = spokenCaption(captions.groups, state.audio.currentTime);
+
+    if (text !== captions.shown) {
+      captions.shown = text;
+      showAgentTurn(captions.turnId, text);
+      setCaption({ said: captions.said, text });
+    }
+  }, [finishCaption, showAgentTurn]);
+
+  /** Starts following the voice for a new reply. */
+  const beginCaption = useCallback(
+    (turnId: string, said: string) => {
+      const captions = captionRef.current;
+      window.clearInterval(captions.timer);
+      Object.assign(captions, { turnId, said, groups: [], sealed: 0, flushed: 0, final: null, shown: "", doneAt: null });
+      captions.timer = window.setInterval(tickCaption, 100);
+      setCaption({ said, text: "" });
+    },
+    [tickCaption],
+  );
+
   /** Back to "listening" only when the reply is complete and all of its audio has played. */
   const settleStatus = useCallback(() => {
     const state = call.current;
@@ -296,14 +376,19 @@ export function useVoiceCall({
       state.echoTailUntil = Math.max(state.echoTailUntil, performance.now() + ECHO_TAIL_MS);
     }
 
-    if (state.active && state.replyDone && state.sources.size === 0 && state.pendingFlushes === 0) {
-      setStatus("listening");
+    if (state.replyDone && state.sources.size === 0 && state.pendingFlushes === 0) {
+      finishCaption();
+
+      if (state.active) {
+        setStatus("listening");
+      }
     }
-  }, []);
+  }, [finishCaption]);
 
   const stopSpeaking = useCallback(() => {
     const state = call.current;
     window.clearTimeout(state.ackTimer);
+    finishCaption();
 
     if (state.sources.size > 0) {
       // What already came out of the speakers can still reach the microphone.
@@ -336,7 +421,7 @@ export function useVoiceCall({
         state.discardAudio = false;
       }, CLEAR_TIMEOUT_MS);
     }
-  }, []);
+  }, [finishCaption]);
 
   const playAudio = useCallback(
     (data: ArrayBuffer) => {
@@ -388,6 +473,14 @@ export function useVoiceCall({
       source.start(startAt);
       state.nextStart = startAt + buffer.duration;
       state.sources.add(source);
+      // This audio belongs to the first part of the reply whose audio hasn't fully arrived.
+      const captions = captionRef.current;
+      const group = captions.turnId ? captions.groups[captions.flushed] : undefined;
+
+      if (group) {
+        group.startAt ??= startAt;
+        group.endAt = startAt + buffer.duration;
+      }
 
       if (state.firstAudioAt === null) {
         // Latency as the caller hears it: until this audio actually starts playing.
@@ -465,6 +558,12 @@ export function useVoiceCall({
           } else if (message.type === "Flushed") {
             // All audio for one Flush has arrived (it may still be playing).
             state.pendingFlushes = Math.max(0, state.pendingFlushes - 1);
+            const captions = captionRef.current;
+
+            if (!state.discardAudio && captions.groups[captions.flushed]) {
+              captions.groups[captions.flushed].complete = true;
+              captions.flushed += 1;
+            }
             settleStatus();
           } else if (message.type === "Warning") {
             console.warn("[voice] speech:", message.description);
@@ -547,6 +646,7 @@ export function useVoiceCall({
 
       state.flushTimes.push(now);
       state.unflushed = false;
+      captionRef.current.sealed = captionRef.current.groups.length;
       state.pendingFlushes += 1;
       void sendToSpeech({ type: "Flush" });
     },
@@ -576,6 +676,7 @@ export function useVoiceCall({
       state.pendingMetric = { firstAudioMs: null, messageId: null };
       setStatus("thinking");
       setTurns((current) => [...current, { id: `caller-${turn}`, role: "caller", text: said }]);
+      beginCaption(agentTurnId, said);
       // Only a slow answer gets a quick "Okay." first, and never on two turns in a row.
       const ackAllowed = !state.ackedLastTurn;
       state.ackedLastTurn = false;
@@ -590,13 +691,19 @@ export function useVoiceCall({
         if (phrase && turn === state.turn) {
           state.firstPhraseAt ??= performance.now();
           rememberSpoken(phrase);
+          const captions = captionRef.current;
+
+          if (captions.groups.length > captions.sealed) {
+            captions.groups[captions.groups.length - 1].text += ` ${phrase}`;
+          } else {
+            captions.groups.push({ text: phrase, startAt: null, endAt: null, complete: false });
+          }
+
           state.unflushed = true;
           void sendToSpeech({ type: "Speak", text: phrase });
           flushSpeech(false);
         }
       };
-      const showReply = (text: string) =>
-        setTurns((current) => [...current.filter((item) => item.id !== agentTurnId), ...(text ? [{ id: agentTurnId, role: "agent" as const, text }] : [])]);
 
       try {
         const identityNow = identityRef.current;
@@ -630,7 +737,6 @@ export function useVoiceCall({
           } else if (event.type === "delta" && typeof event.text === "string") {
             state.firstTextAt ??= performance.now();
             written += event.text;
-            showReply(written);
 
             for (const phrase of chunker.push(event.text)) {
               speak(phrase);
@@ -638,8 +744,8 @@ export function useVoiceCall({
           } else if (event.type === "reset") {
             written = "";
             chunker.reset();
-            showReply("");
             stopSpeaking();
+            beginCaption(agentTurnId, said);
           } else if (event.type === "done") {
             const messages = (event.messages as Array<{ id: string; sender: string; content: string }> | undefined) ?? [];
             const reply = messages.find((message) => message.sender === "AI") ?? messages.find((message) => message.sender === "SYSTEM");
@@ -652,7 +758,9 @@ export function useVoiceCall({
               speak(chunker.finish());
             }
 
-            showReply(reply?.content ?? written);
+            // The text appears as it is spoken; the saved reply is shown whole at the end.
+            captionRef.current.final = reply?.content ?? written;
+            captionRef.current.doneAt = performance.now();
             // Whatever was not flushed yet (over the per-minute limit) is spoken now.
             flushSpeech(true);
             state.pendingMetric.messageId = reply?.sender === "AI" ? reply.id : null;
@@ -670,7 +778,7 @@ export function useVoiceCall({
         }
       }
     },
-    [ensureSpeech, flushSpeech, playAcknowledgement, rememberSpoken, reportMetric, sendToSpeech, settleStatus, stopSpeaking, voiceFetch, widgetId],
+    [beginCaption, ensureSpeech, flushSpeech, playAcknowledgement, rememberSpoken, reportMetric, sendToSpeech, settleStatus, stopSpeaking, voiceFetch, widgetId],
   );
 
   // ------------------------------------------------------------------ listening
@@ -818,6 +926,9 @@ export function useVoiceCall({
     state.acks = [];
     state.ackTexts = [];
     Object.assign(state, { recentSpoken: "", overlap: "", bargedIn: false, pendingFlushes: 0, ackedLastTurn: false, echoTailUntil: 0 });
+    window.clearInterval(captionRef.current.timer);
+    captionRef.current.turnId = null;
+    setCaption(null);
     try {
       state.micProcessor?.disconnect();
       state.micSource?.disconnect();
@@ -1039,5 +1150,5 @@ export function useVoiceCall({
   // Leaving the page ends the call.
   useEffect(() => () => cleanUp(), [cleanUp]);
 
-  return { status, turns, interim, error, muted, lastLatencyMs, start, end, toggleMute, dismiss };
+  return { status, turns, caption, interim, error, muted, lastLatencyMs, start, end, toggleMute, dismiss };
 }

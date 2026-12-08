@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REPLY_STREAM_ACCEPT, isReplyStream, readReplyStream } from "@/src/lib/reply-stream-client";
-import { type CaptionGroup, createPhraseChunker, endOfTurnDelayMs, isLikelyEcho, pcm16ToFloat32, speakableText, spokenCaption, voiceWords } from "@/src/lib/voice-text";
+import { type CaptionGroup, createCaptionStore, createPhraseChunker, endOfTurnDelayMs, isLikelyEcho, pcm16ToFloat32, speakableText, spokenCaption, voiceWords } from "@/src/lib/voice-text";
 import { WIDGET_SESSION_HEADER, WIDGET_TOKEN_HEADER } from "@/src/lib/widget-constants";
 
 /**
@@ -132,10 +132,13 @@ export function useVoiceCall({
   const [muted, setMuted] = useState(false);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   /**
-   * The agent's reply as far as it has been spoken, while a voice turn is in progress (null
-   * otherwise). The chat shows this instead of the whole reply, so the text follows the voice.
+   * A voice turn whose reply is being spoken (null otherwise): the chat holds that reply back
+   * and shows the words in `captionStore` instead, so the text follows the voice. It changes
+   * only when a reply starts and ends; each word goes to the store, which re-renders just the
+   * caption (re-rendering the whole widget per word made the audio choppy).
    */
-  const [caption, setCaption] = useState<{ said: string; text: string } | null>(null);
+  const [captionTurn, setCaptionTurn] = useState<{ said: string } | null>(null);
+  const [captionStore] = useState(createCaptionStore);
   const captionRef = useRef<{
     turnId: string | null;
     said: string;
@@ -324,8 +327,9 @@ export function useVoiceCall({
     }
 
     captions.turnId = null;
-    setCaption(null);
-  }, [showAgentTurn]);
+    setCaptionTurn(null);
+    captionStore.set("");
+  }, [captionStore, showAgentTurn]);
 
   /** Shows as much of the reply as has been spoken (runs every 100 ms during a reply). */
   const tickCaption = useCallback(() => {
@@ -351,10 +355,9 @@ export function useVoiceCall({
 
     if (text !== captions.shown) {
       captions.shown = text;
-      showAgentTurn(captions.turnId, text);
-      setCaption({ said: captions.said, text });
+      captionStore.set(text);
     }
-  }, [finishCaption, showAgentTurn]);
+  }, [captionStore, finishCaption]);
 
   /** Starts following the voice for a new reply. */
   const beginCaption = useCallback(
@@ -363,9 +366,10 @@ export function useVoiceCall({
       window.clearInterval(captions.timer);
       Object.assign(captions, { turnId, said, groups: [], sealed: 0, flushed: 0, final: null, shown: "", doneAt: null });
       captions.timer = window.setInterval(tickCaption, 100);
-      setCaption({ said, text: "" });
+      captionStore.set("");
+      setCaptionTurn({ said });
     },
-    [tickCaption],
+    [captionStore, tickCaption],
   );
 
   /** Back to "listening" only when the reply is complete and all of its audio has played. */
@@ -928,7 +932,8 @@ export function useVoiceCall({
     Object.assign(state, { recentSpoken: "", overlap: "", bargedIn: false, pendingFlushes: 0, ackedLastTurn: false, echoTailUntil: 0 });
     window.clearInterval(captionRef.current.timer);
     captionRef.current.turnId = null;
-    setCaption(null);
+    setCaptionTurn(null);
+    captionStore.set("");
     try {
       state.micProcessor?.disconnect();
       state.micSource?.disconnect();
@@ -967,7 +972,7 @@ export function useVoiceCall({
     void state.audio?.close().catch(() => undefined);
     Object.assign(state, { listen: null, speak: null, recorder: null, micSource: null, micProcessor: null, micMuteGain: null, usingRawPcm: false, stream: null, audio: null, speakQueue: [], pendingAudio: [], heard: "" });
     state.sources.clear();
-  }, []);
+  }, [captionStore]);
 
   const end = useCallback(async () => {
     const wasActive = call.current.active;
@@ -1150,5 +1155,5 @@ export function useVoiceCall({
   // Leaving the page ends the call.
   useEffect(() => () => cleanUp(), [cleanUp]);
 
-  return { status, turns, caption, interim, error, muted, lastLatencyMs, start, end, toggleMute, dismiss };
+  return { status, turns, captionTurn, captionStore, interim, error, muted, lastLatencyMs, start, end, toggleMute, dismiss };
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildPrompt } from "@/src/lib/llm-runtime";
 import { VOICE_ACKNOWLEDGEMENTS, isVoiceConfigured, mintVoiceToken, voiceAcknowledgements, voiceConnectionUrls } from "@/src/lib/voice";
-import { createPhraseChunker, endOfTurnDelayMs, isLikelyEcho, pcm16ToFloat32, speakableText, spokenCaption, voiceWords } from "@/src/lib/voice-text";
+import { createCaptionStore, createPhraseChunker, endOfTurnDelayMs, isLikelyEcho, pcm16ToFloat32, speakableText, spokenCaption, voiceWords } from "@/src/lib/voice-text";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -233,5 +233,25 @@ describe("UT-89 voice call: unfinished sentences and the voice prompt (M6 FE-6)"
 
     expect(prompt.system).toContain("greet only in your first reply");
     expect(prompt.system).toContain("misheard");
+  });
+});
+
+describe("UT-89 voice call captions do not re-render the whole widget (M6 FE-6)", () => {
+  it("UT-89.07 the caption store tells its subscribers only when the words change", () => {
+    const store = createCaptionStore();
+    let calls = 0;
+    const stop = store.subscribe(() => {
+      calls += 1;
+    });
+
+    store.set("We offer");
+    store.set("We offer");
+    store.set("We offer two services.");
+    expect(store.get()).toBe("We offer two services.");
+    expect(calls).toBe(2);
+
+    stop();
+    store.set("");
+    expect(calls).toBe(2);
   });
 });

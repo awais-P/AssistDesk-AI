@@ -198,6 +198,33 @@ export function spokenCaption(groups: CaptionGroup[], now: number) {
   return shown.join(" ");
 }
 
+/**
+ * Holds the words of the reply spoken so far. Components subscribe to it directly
+ * (useSyncExternalStore), so a new word re-renders only the caption, not the whole widget:
+ * re-rendering the chat several times a second while audio played made the voice choppy.
+ */
+export function createCaptionStore() {
+  let text = "";
+  const listeners = new Set<() => void>();
+
+  return {
+    get: () => text,
+    set(next: string) {
+      if (next === text) return;
+      text = next;
+      listeners.forEach((listener) => listener());
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+export type CaptionStore = ReturnType<typeof createCaptionStore>;
+
 export function pcm16ToFloat32(buffer: ArrayBuffer) {
   const samples = new Int16Array(buffer, 0, Math.floor(buffer.byteLength / 2));
   const output = new Float32Array(samples.length);

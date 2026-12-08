@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   allowedDomainsHelpText,
@@ -53,9 +53,18 @@ type ChatbotResponse = Omit<ChatbotItem, "agentName" | "agentStatus"> & {
 };
 
 type ChatbotsWorkspaceProps = {
+  /** New on every server render of the page; used to spot a list restored from the browser's cache. */
+  renderId?: string;
   initialChatbots: ChatbotItem[];
   agentOptions: AgentOption[];
 };
+
+/**
+ * Render ids this tab has already shown. Going Back to the list makes Next.js reuse the page it
+ * cached earlier, so a chatbot created in between would be missing. A render id seen before
+ * means the list came from that cache, and the page is fetched again.
+ */
+const shownChatbotListRenders = new Set<string>();
 
 const emptyChatbotForm = {
   name: "",
@@ -106,11 +115,34 @@ function IconButton({
 }
 
 export function ChatbotsWorkspace({
+  renderId,
   initialChatbots,
   agentOptions,
 }: ChatbotsWorkspaceProps) {
   const router = useRouter();
   const [chatbots, setChatbots] = useState(initialChatbots);
+  const [listSource, setListSource] = useState(initialChatbots);
+  const cacheChecked = useRef(false);
+
+  // A fresh list from the server (after router.refresh) replaces the one shown.
+  if (listSource !== initialChatbots) {
+    setListSource(initialChatbots);
+    setChatbots(initialChatbots);
+  }
+
+  useEffect(() => {
+    if (!renderId || cacheChecked.current) {
+      return;
+    }
+
+    cacheChecked.current = true;
+
+    if (shownChatbotListRenders.has(renderId)) {
+      router.refresh();
+    } else {
+      shownChatbotListRenders.add(renderId);
+    }
+  }, [renderId, router]);
   const [search, setSearch] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [form, setForm] = useState(emptyChatbotForm);
@@ -362,6 +394,9 @@ export function ChatbotsWorkspace({
             </h1>
             <p className="mt-3 text-sm text-slate-400">
               Manage and configure your chatbot widgets.
+              {chatbots.length > 0
+                ? ` ${chatbots.length} ${chatbots.length === 1 ? "chatbot" : "chatbots"}, newest first.`
+                : ""}
             </p>
           </div>
 
@@ -601,9 +636,15 @@ export function ChatbotsWorkspace({
                               <path d="M7 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1" />
                             </svg>
                           </button>
-                          <pre className="overflow-x-auto px-4 py-5 pr-16 text-xs leading-6 text-white">
-                            <code>{embedSnippet}</code>
-                          </pre>
+                          <details className="group">
+                            <summary className="cursor-pointer list-none px-4 py-4 pr-16 text-sm text-slate-300 hover:text-white">
+                              <span className="group-open:hidden">Show embed code</span>
+                              <span className="hidden group-open:inline">Hide embed code</span>
+                            </summary>
+                            <pre className="overflow-x-auto px-4 pb-5 pr-16 text-xs leading-6 text-white">
+                              <code>{embedSnippet}</code>
+                            </pre>
+                          </details>
                         </div>
                       </div>
                     </div>

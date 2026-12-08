@@ -205,7 +205,7 @@ export async function synthesizeVoiceNoteBuffer(text: string): Promise<{
  * while the real answer is on its way (perceived latency). Rendered once per server process
  * with Deepgram's REST speech API and kept in memory, so calls don't pay for them again.
  */
-export const VOICE_ACKNOWLEDGEMENTS = ["Okay.", "Sure.", "Got it."];
+export const VOICE_ACKNOWLEDGEMENTS = ["Okay.", "Sure.", "One moment."];
 
 export type RenderedAck = { text: string; audio: string };
 

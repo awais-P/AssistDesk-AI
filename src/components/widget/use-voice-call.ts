@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REPLY_STREAM_ACCEPT, isReplyStream, readReplyStream } from "@/src/lib/reply-stream-client";
-import { createPhraseChunker, pcm16ToFloat32, speakableText } from "@/src/lib/voice-text";
+import { createPhraseChunker, endOfTurnDelayMs, isLikelyEcho, pcm16ToFloat32, speakableText, voiceWords } from "@/src/lib/voice-text";
 import { WIDGET_SESSION_HEADER, WIDGET_TOKEN_HEADER } from "@/src/lib/widget-constants";
 
 /**
@@ -27,8 +27,29 @@ type VoiceIdentity = { name: string; email: string; phone: string; visitorId: st
 
 type StartResponse = { error?: string; sessionToken?: string; deepgram?: DeepgramConnection };
 
-/** Words while the agent is talking that count as the caller interrupting it. */
-const BARGE_IN_WORDS = 2;
+/**
+ * Words (not the agent's own, see isLikelyEcho) heard while the agent is talking that count
+ * as the caller interrupting it. Two was too few: a cough, "mm-hmm" or the agent's own voice
+ * from the speakers stopped it after every few words.
+ */
+const BARGE_IN_WORDS = 3;
+/**
+ * After the agent's audio stops, the microphone can still deliver its echo: speech-to-text
+ * results arrive a few hundred ms after the sound. Until then, heard words that match what
+ * the agent said are ignored.
+ */
+const ECHO_TAIL_MS = 1_200;
+/**
+ * Audio is scheduled this far ahead when playback starts, so later pieces queue up without
+ * gaps. If the audio still runs dry in the middle of a reply (a slow or busy computer or
+ * network), the lead grows for the rest of the call, up to MAX_PLAYBACK_LEAD_S: a slightly
+ * later start sounds far better than a voice that stops after every few words.
+ */
+const PLAYBACK_LEAD_S = 0.1;
+/** Longest wait for Deepgram's "Cleared" after an interruption before audio is played again. */
+const CLEAR_TIMEOUT_MS = 2_000;
+const PLAYBACK_LEAD_STEP_S = 0.15;
+const MAX_PLAYBACK_LEAD_S = 0.7;
 /** Deepgram closes a listening connection after 10 s without audio or a KeepAlive. */
 const KEEP_ALIVE_MS = 5_000;
 /**
@@ -38,11 +59,13 @@ const KEEP_ALIVE_MS = 5_000;
  */
 const MAX_FLUSHES_PER_MINUTE = 18;
 /**
- * If the answer's audio hasn't started this long after the caller stopped, a short spoken
- * acknowledgement ("Okay.") is played at once, so the caller hears a response while the
- * answer is on its way. It is not counted as the answer's first audio.
+ * If the answer's audio hasn't started this long after the caller's turn ended, a short
+ * spoken acknowledgement ("Okay.") is played, so the caller hears a response while a slow
+ * answer is on its way. Never on two turns in a row. It is not counted as the answer's first
+ * audio. (It used to be measured from the caller's last word, which had always passed by the
+ * time the turn ended, so it played on every turn.)
  */
-const ACK_AFTER_MS = 300;
+const ACK_AFTER_MS = 1_100;
 
 const INPUT_PCM_RATE = 16_000;
 
@@ -128,8 +151,11 @@ export function useVoiceCall({
     audio: AudioContext | null;
     sources: Set<AudioBufferSourceNode>;
     nextStart: number;
+    /** Current playback lead (seconds), see PLAYBACK_LEAD_S. */
+    playbackLead: number;
     leftover: Uint8Array | null;
     discardAudio: boolean;
+    discardTimer: number | undefined;
     keepAlive: number | undefined;
     heard: string;
     turn: number;
@@ -145,15 +171,30 @@ export function useVoiceCall({
     /** Steps of the current turn, for the latency breakdown. */
     firstTextAt: number | null;
     firstPhraseAt: number | null;
-    /** Short spoken acknowledgements, ready to play (see ACK_AFTER_MS). */
+    /** Short spoken acknowledgements, ready to play (see ACK_AFTER_MS), and their words. */
     acks: AudioBuffer[];
+    ackTexts: string[];
     lastAck: number;
     ackTimer: number | undefined;
     ackAt: number | null;
+    /** An acknowledgement was played in the previous turn (never two in a row). */
+    ackedLastTurn: boolean;
     /** When each recent Flush was sent (Deepgram's per-minute limit). */
     flushTimes: number[];
     /** Text was sent to speech since the last Flush. */
     unflushed: boolean;
+    /** Flushes whose audio hasn't fully arrived yet ("Flushed" not received). */
+    pendingFlushes: number;
+    /** What the agent said recently, to recognise its own voice in the microphone. */
+    recentSpoken: string;
+    /** Until when heard words are checked against the agent's words (see ECHO_TAIL_MS). */
+    echoTailUntil: number;
+    /** Final words heard while the agent was talking, not yet enough to interrupt it. */
+    overlap: string;
+    /** The caller interrupted the agent in this turn: what follows is their new turn. */
+    bargedIn: boolean;
+    /** Waits a moment after a pause before the turn is sent (see endOfTurnDelayMs). */
+    commitTimer: number | undefined;
     firstAudioAt: number | null;
     replyDone: boolean;
     pendingMetric: { firstAudioMs: number | null; messageId: string | null };
@@ -174,8 +215,10 @@ export function useVoiceCall({
     audio: null,
     sources: new Set(),
     nextStart: 0,
+    playbackLead: PLAYBACK_LEAD_S,
     leftover: null,
     discardAudio: false,
+    discardTimer: undefined,
     keepAlive: undefined,
     heard: "",
     turn: 0,
@@ -187,11 +230,19 @@ export function useVoiceCall({
     firstTextAt: null,
     firstPhraseAt: null,
     acks: [],
+    ackTexts: [],
     lastAck: -1,
     ackTimer: undefined,
     ackAt: null,
+    ackedLastTurn: false,
     flushTimes: [],
     unflushed: false,
+    pendingFlushes: 0,
+    recentSpoken: "",
+    echoTailUntil: 0,
+    overlap: "",
+    bargedIn: false,
+    commitTimer: undefined,
     firstAudioAt: null,
     replyDone: true,
     pendingMetric: { firstAudioMs: null, messageId: null },
@@ -231,9 +282,35 @@ export function useVoiceCall({
 
   // ------------------------------------------------------------------ speaking
 
+  /** Remembers what the agent says, so its echo in the microphone isn't taken for the caller. */
+  const rememberSpoken = useCallback((text: string) => {
+    const state = call.current;
+    state.recentSpoken = `${state.recentSpoken} ${text}`.slice(-1_200);
+  }, []);
+
+  /** Back to "listening" only when the reply is complete and all of its audio has played. */
+  const settleStatus = useCallback(() => {
+    const state = call.current;
+
+    if (state.sources.size === 0) {
+      state.echoTailUntil = Math.max(state.echoTailUntil, performance.now() + ECHO_TAIL_MS);
+    }
+
+    if (state.active && state.replyDone && state.sources.size === 0 && state.pendingFlushes === 0) {
+      setStatus("listening");
+    }
+  }, []);
+
   const stopSpeaking = useCallback(() => {
     const state = call.current;
     window.clearTimeout(state.ackTimer);
+
+    if (state.sources.size > 0) {
+      // What already came out of the speakers can still reach the microphone.
+      state.echoTailUntil = performance.now() + ECHO_TAIL_MS;
+    }
+
+    state.pendingFlushes = 0;
 
     for (const source of state.sources) {
       try {
@@ -249,9 +326,15 @@ export function useVoiceCall({
     state.speakQueue = [];
 
     if (state.speak?.readyState === WebSocket.OPEN) {
-      // Audio still on its way is dropped until Deepgram confirms with "Cleared".
+      // Audio still on its way is dropped until Deepgram confirms with "Cleared". If that
+      // confirmation is lost (the connection closes), the agent must not stay silent for the
+      // rest of the call: the speech connection's close and a time limit end the wait too.
       state.discardAudio = true;
       state.speak.send(JSON.stringify({ type: "Clear" }));
+      window.clearTimeout(state.discardTimer);
+      state.discardTimer = window.setTimeout(() => {
+        state.discardAudio = false;
+      }, CLEAR_TIMEOUT_MS);
     }
   }, []);
 
@@ -289,7 +372,19 @@ export function useVoiceCall({
       const source = state.audio.createBufferSource();
       source.buffer = buffer;
       source.connect(state.audio.destination);
-      const startAt = Math.max(state.audio.currentTime + 0.01, state.nextStart);
+      // Starting from silence, a small lead lets the next pieces arrive before this one ends
+      // (otherwise each 40 ms piece could start late and the voice sounds choppy).
+      let startAt = state.nextStart;
+
+      if (startAt <= state.audio.currentTime) {
+        if (state.nextStart > 0 && state.firstAudioAt !== null) {
+          // Ran dry in the middle of a reply: buffer more from now on.
+          state.playbackLead = Math.min(MAX_PLAYBACK_LEAD_S, state.playbackLead + PLAYBACK_LEAD_STEP_S);
+        }
+
+        startAt = state.audio.currentTime + state.playbackLead;
+      }
+
       source.start(startAt);
       state.nextStart = startAt + buffer.duration;
       state.sources.add(source);
@@ -310,13 +405,10 @@ export function useVoiceCall({
       setStatus("speaking");
       source.onended = () => {
         state.sources.delete(source);
-
-        if (state.sources.size === 0 && state.replyDone && state.active) {
-          setStatus("listening");
-        }
+        settleStatus();
       };
     },
-    [reportMetric],
+    [reportMetric, settleStatus],
   );
 
   /** Plays a short acknowledgement now, unless the answer has already started. */
@@ -329,6 +421,7 @@ export function useVoiceCall({
 
     // A different one each time, so it doesn't sound repetitive.
     state.lastAck = (state.lastAck + 1) % state.acks.length;
+    rememberSpoken(state.ackTexts[state.lastAck] ?? "");
     const source = state.audio.createBufferSource();
     source.buffer = state.acks[state.lastAck];
     source.connect(state.audio.destination);
@@ -337,16 +430,14 @@ export function useVoiceCall({
     // The answer is queued right after it.
     state.nextStart = startAt + source.buffer.duration;
     state.ackAt = performance.now();
+    state.ackedLastTurn = true;
     state.sources.add(source);
     setStatus("speaking");
     source.onended = () => {
       state.sources.delete(source);
-
-      if (state.sources.size === 0 && state.replyDone && state.active) {
-        setStatus("listening");
-      }
+      settleStatus();
     };
-  }, []);
+  }, [rememberSpoken, settleStatus]);
 
   const openSpeech = useCallback(
     (connection: DeepgramConnection) => {
@@ -369,6 +460,12 @@ export function useVoiceCall({
 
           if (message.type === "Cleared") {
             state.discardAudio = false;
+            window.clearTimeout(state.discardTimer);
+            state.pendingFlushes = 0;
+          } else if (message.type === "Flushed") {
+            // All audio for one Flush has arrived (it may still be playing).
+            state.pendingFlushes = Math.max(0, state.pendingFlushes - 1);
+            settleStatus();
           } else if (message.type === "Warning") {
             console.warn("[voice] speech:", message.description);
           }
@@ -379,11 +476,15 @@ export function useVoiceCall({
       socket.onclose = () => {
         if (state.speak === socket) {
           state.speak = null;
+          // No more audio will arrive for what was flushed (or cleared) on this connection.
+          state.pendingFlushes = 0;
+          state.discardAudio = false;
+          settleStatus();
         }
       };
       state.speak = socket;
     },
-    [playAudio],
+    [playAudio, settleStatus],
   );
 
   /**
@@ -446,6 +547,7 @@ export function useVoiceCall({
 
       state.flushTimes.push(now);
       state.unflushed = false;
+      state.pendingFlushes += 1;
       void sendToSpeech({ type: "Flush" });
     },
     [sendToSpeech],
@@ -465,6 +567,8 @@ export function useVoiceCall({
       // Reconnect speech now (if Deepgram closed it) while the AI is still thinking.
       void ensureSpeech();
       state.replyDone = false;
+      state.bargedIn = false;
+      state.overlap = "";
       state.firstAudioAt = null;
       state.firstTextAt = null;
       state.firstPhraseAt = null;
@@ -472,15 +576,20 @@ export function useVoiceCall({
       state.pendingMetric = { firstAudioMs: null, messageId: null };
       setStatus("thinking");
       setTurns((current) => [...current, { id: `caller-${turn}`, role: "caller", text: said }]);
-      // A slow answer gets a quick "Okay." first (measured from when the caller stopped).
-      const ackDelay = Math.max(0, ACK_AFTER_MS - (performance.now() - state.speechEndedAt));
-      state.ackTimer = window.setTimeout(() => {
-        if (turn === state.turn) playAcknowledgement();
-      }, ackDelay);
+      // Only a slow answer gets a quick "Okay." first, and never on two turns in a row.
+      const ackAllowed = !state.ackedLastTurn;
+      state.ackedLastTurn = false;
+
+      if (ackAllowed) {
+        state.ackTimer = window.setTimeout(() => {
+          if (turn === state.turn) playAcknowledgement();
+        }, ACK_AFTER_MS);
+      }
 
       const speak = (phrase: string | null) => {
         if (phrase && turn === state.turn) {
           state.firstPhraseAt ??= performance.now();
+          rememberSpoken(phrase);
           state.unflushed = true;
           void sendToSpeech({ type: "Speak", text: phrase });
           flushSpeech(false);
@@ -557,14 +666,11 @@ export function useVoiceCall({
       } finally {
         if (turn === state.turn) {
           state.replyDone = true;
-
-          if (state.sources.size === 0 && state.active) {
-            setStatus("listening");
-          }
+          settleStatus();
         }
       }
     },
-    [ensureSpeech, flushSpeech, playAcknowledgement, reportMetric, sendToSpeech, stopSpeaking, voiceFetch, widgetId],
+    [ensureSpeech, flushSpeech, playAcknowledgement, rememberSpoken, reportMetric, sendToSpeech, settleStatus, stopSpeaking, voiceFetch, widgetId],
   );
 
   // ------------------------------------------------------------------ listening
@@ -589,14 +695,16 @@ export function useVoiceCall({
       }
 
       const commit = () => {
+        window.clearTimeout(state.commitTimer);
+        state.commitTimer = undefined;
         const said = state.heard.trim();
         state.heard = "";
         setInterim("");
 
         if (said) {
           // From the caller's last word (not from when the end of speech was confirmed), so
-          // the measured latency includes the silence Deepgram waits for. Deepgram's audio
-          // timestamps say how far behind the audio processed so far the last word ended.
+          // the measured latency includes the silence waited for. Deepgram's audio timestamps
+          // say how far behind the audio processed so far the last word ended.
           state.committedAt = performance.now();
           const cursor = state.audioCursor;
           const gapMs = cursor && state.lastWordEnd !== null ? Math.max(0, (cursor.seconds - state.lastWordEnd) * 1000) : 0;
@@ -606,28 +714,70 @@ export function useVoiceCall({
         }
       };
 
-      if (message.type === "Results") {
-        const words = message.channel?.alternatives?.[0]?.transcript?.trim() ?? "";
+      /** A pause was detected: the turn is sent unless the caller goes on within the delay. */
+      const commitAfterPause = (alreadySilentMs: number) => {
+        window.clearTimeout(state.commitTimer);
 
-        if (words) {
-          state.lastSpeechAt = performance.now();
+        if (!state.heard.trim()) {
+          return;
         }
 
+        const wait = Math.max(0, endOfTurnDelayMs(state.heard) - alreadySilentMs);
+        state.commitTimer = window.setTimeout(commit, wait);
+      };
+
+      if (message.type === "Results") {
+        const now = performance.now();
+        let words = message.channel?.alternatives?.[0]?.transcript?.trim() ?? "";
+
         if (typeof message.start === "number" && typeof message.duration === "number") {
-          state.audioCursor = { seconds: message.start + message.duration, at: performance.now() };
+          state.audioCursor = { seconds: message.start + message.duration, at: now };
+        }
+
+        const playing = state.sources.size > 0;
+
+        if (words && !state.bargedIn && (playing || now < state.echoTailUntil)) {
+          // The agent's own voice from the speakers: not the caller.
+          if (isLikelyEcho(words, state.recentSpoken)) {
+            return;
+          }
+
+          if (playing) {
+            // The caller talks over the agent. Only several real words interrupt it (barge-in);
+            // a cough or "mm-hmm" doesn't.
+            const overlap = `${state.overlap} ${words}`.trim();
+
+            if (message.is_final) {
+              state.overlap = overlap;
+            }
+
+            if (voiceWords(overlap).length < BARGE_IN_WORDS) {
+              return;
+            }
+
+            stopSpeaking();
+            state.turn += 1; // The reply being spoken is dropped.
+            state.replyDone = true;
+            state.bargedIn = true;
+            // Words already final are part of the caller's new turn; this result's words are too.
+            state.heard = `${state.heard} ${state.overlap}`.trim();
+            state.overlap = "";
+            words = message.is_final ? "" : words;
+            setStatus("listening");
+          }
+        }
+
+        if (words) {
+          state.lastSpeechAt = now;
+          // The caller is still talking: no end of turn yet.
+          window.clearTimeout(state.commitTimer);
+          state.commitTimer = undefined;
         }
 
         const lastWord = message.channel?.alternatives?.[0]?.words?.at(-1);
 
         if (message.is_final && typeof lastWord?.end === "number") {
           state.lastWordEnd = lastWord.end;
-        }
-
-        // The caller talks over the agent: stop speaking at once (barge-in).
-        if (words.split(/\s+/).filter(Boolean).length >= BARGE_IN_WORDS && state.sources.size > 0) {
-          stopSpeaking();
-          state.turn += 1; // The reply being spoken is dropped.
-          setStatus("listening");
         }
 
         if (message.is_final) {
@@ -638,7 +788,7 @@ export function useVoiceCall({
           setInterim(state.heard);
 
           if (message.speech_final) {
-            commit();
+            commitAfterPause(0);
           }
         } else {
           setInterim(`${state.heard} ${words}`.trim());
@@ -647,7 +797,8 @@ export function useVoiceCall({
         if (typeof message.last_word_end === "number") {
           state.lastWordEnd = message.last_word_end;
         }
-        commit();
+        // About a second of silence has already passed (utterance_end_ms).
+        commitAfterPause(1_000);
       }
     },
     [answer, stopSpeaking],
@@ -660,7 +811,13 @@ export function useVoiceCall({
     state.active = false;
     window.clearInterval(state.keepAlive);
     window.clearTimeout(state.ackTimer);
+    window.clearTimeout(state.commitTimer);
+    window.clearTimeout(state.discardTimer);
+    state.commitTimer = undefined;
+    state.discardAudio = false;
     state.acks = [];
+    state.ackTexts = [];
+    Object.assign(state, { recentSpoken: "", overlap: "", bargedIn: false, pendingFlushes: 0, ackedLastTurn: false, echoTailUntil: 0 });
     try {
       state.micProcessor?.disconnect();
       state.micSource?.disconnect();
@@ -727,6 +884,7 @@ export function useVoiceCall({
     setStatus("connecting");
     state.sessionToken = null;
     state.turn = 0;
+    state.playbackLead = PLAYBACK_LEAD_S;
 
     try {
       // Created inside the click, so browsers allow it to play sound.
@@ -817,9 +975,10 @@ export function useVoiceCall({
     // The acknowledgements are fetched in the background; the call works without them.
     void voiceAction({ action: "acks" })
       .then((response) => response.json())
-      .then((acks: { sampleRate?: number; clips?: Array<{ audio: string }> }) => {
+      .then((acks: { sampleRate?: number; clips?: Array<{ audio: string; text?: string }> }) => {
         if (!state.audio || !acks.clips?.length) return;
         const rate = acks.sampleRate ?? data.deepgram!.sampleRate;
+        state.ackTexts = acks.clips.map((clip) => clip.text ?? "");
         state.acks = acks.clips.map((clip) => {
           const binary = atob(clip.audio);
           const bytes = new Uint8Array(binary.length);

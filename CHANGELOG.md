@@ -18,6 +18,22 @@ Entry template:
 
 ---
 
+## 2026-12-08 — Widget email code (OTP): no false "We sent a code"
+**Module:** M4 – widget sessions / SEC-31 identity verification   **Author:** Muhammad Awais
+**Files:**
+- src/lib/widget-session.ts, app/api/widget/[widgetId]/verify/route.ts, src/components/widget/chatbot-widget-client.tsx
+- tests/unit/otp-delivery.test.ts (new, UT-91)
+
+**Fixed:** when a returning customer's email matched an existing contact, the widget showed "We sent a 6-digit code to …" even when the email had failed (bad or missing Brevo key, unverified sender). The code was saved, the failure was only logged as `[widget-otp] OTP email not sent`, and the customer waited for an email that never came.
+- `issueVisitorOtpChallenge` now records `IDENTITY_VERIFICATION_SENT` only after the email went out. If sending fails (FAILED or NOT_CONFIGURED) it clears the pending code, records `IDENTITY_VERIFICATION_NOT_SENT` and returns null, so no code card appears and the chat continues as a new conversation (earlier history stays unlinked, as SEC-31 requires). It does not try again for 10 minutes, so a broken mailer is not hit on every message.
+- Resend: if the new code cannot be sent the route answers 503 with a plain message; the widget hides the card and shows that message as a notice.
+
+**Added:** a "Didn't get it? Continue without linking" link on the code card. It posts `{ action: "skip" }` to the verify route (new `skipVisitorOtpChallenge`), which clears the challenge and records `IDENTITY_VERIFICATION_SKIPPED`.
+
+**Notes / follow-ups:** the emails themselves need a valid Brevo API key (`xkeysib-…`, Transactional email permission) in Railway's `BREVO_API_KEY` and a verified sender address. Railway logs show `[widget-otp]` lines when a send fails.
+
+---
+
 ## 2026-12-08 — Voice captions without choppy audio; honest ticket automations
 **Module:** M6 – voice channel, M2/M9 – ticket automations   **Author:** Muhammad Awais
 **Files:**

@@ -8,8 +8,12 @@ import {
   loadWidgetSession,
   readWidgetSessionToken,
   serializeWidgetSession,
+  skipVisitorOtpChallenge,
   verifyVisitorOtpChallenge,
 } from "@/src/lib/widget-session";
+
+const NOT_SENT_MESSAGE =
+  "We couldn't send a verification code right now, so this chat continues as a new conversation (your earlier conversations aren't linked).";
 
 type VerifyRouteContext = {
   params: Promise<{
@@ -19,7 +23,7 @@ type VerifyRouteContext = {
 
 /**
  * SEC-31: Verifies a 6-digit email OTP before linking an unverified website visitor to an
- * existing customer record, or resends the code.
+ * existing customer record, resends the code, or lets the visitor go on without verifying.
  */
 export async function POST(request: Request, context: VerifyRouteContext) {
   const { widgetId } = await context.params;
@@ -40,8 +44,20 @@ export async function POST(request: Request, context: VerifyRouteContext) {
     action?: unknown;
     code?: unknown;
   };
-  const action = body.action === "resend" ? "resend" : "verify";
+  const action = body.action === "resend" || body.action === "skip" ? body.action : "verify";
   const ipHash = hashClientIp(getRequestIp(request));
+
+  if (action === "skip") {
+    if (!session.pendingVerifyContactId) {
+      return NextResponse.json({ error: "No pending email verification found." }, { status: 400 });
+    }
+
+    await skipVisitorOtpChallenge({ workspaceId: chatbot.workspaceId, sessionId: session.id });
+    const fresh = await loadWidgetSession(chatbot, readWidgetSessionToken(request));
+    publishConversationEvent({ workspaceId: chatbot.workspaceId, sessionId: session.id, type: "session" });
+
+    return NextResponse.json({ skipped: true, session: fresh ? serializeWidgetSession(fresh) : null });
+  }
 
   if (action === "resend") {
     const limit = await consumeRateLimit(
@@ -69,6 +85,17 @@ export async function POST(request: Request, context: VerifyRouteContext) {
       sessionId: session.id,
       type: "session",
     });
+
+    if (!verificationRequired) {
+      return NextResponse.json(
+        {
+          error: NOT_SENT_MESSAGE,
+          session: fresh ? serializeWidgetSession(fresh) : null,
+          verificationRequired: null,
+        },
+        { status: 503 },
+      );
+    }
 
     return NextResponse.json({
       resent: true,

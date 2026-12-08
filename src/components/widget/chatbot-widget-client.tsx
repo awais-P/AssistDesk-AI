@@ -444,6 +444,7 @@ export function ChatbotWidgetClient({
   const [verificationRequired, setVerificationRequired] = useState<VerificationPrompt | null>(null);
   const [otpCode, setOtpCode] = useState("");
   const [otpError, setOtpError] = useState("");
+  const [otpNotice, setOtpNotice] = useState("");
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [leadValues, setLeadValues] = useState<Record<string, string>>({});
   const [leadErrors, setLeadErrors] = useState<Record<string, string>>({});
@@ -881,7 +882,20 @@ export function ChatbotWidgetClient({
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         verificationRequired?: VerificationPrompt | null;
+        session?: WidgetSessionState | null;
       };
+
+      // The server could not email a new code: it dropped the verification, so the card goes
+      // away and the chat continues as a new conversation.
+      if (data.verificationRequired === null && data.error) {
+        if (data.session) {
+          setSession(data.session);
+        }
+        setVerificationRequired(null);
+        setOtpCode("");
+        setOtpNotice(data.error);
+        return;
+      }
 
       if (!response.ok) {
         setOtpError(data.error || "Could not resend the code.");
@@ -891,6 +905,39 @@ export function ChatbotWidgetClient({
       if (data.verificationRequired) {
         setVerificationRequired(data.verificationRequired);
       }
+    } catch {
+      setOtpError("Could not reach the server. Please try again.");
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  }
+
+  async function skipOtpVerification() {
+    setOtpError("");
+    setIsVerifyingOtp(true);
+
+    try {
+      const response = await widgetFetch(`/api/widget/${widgetId}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "skip" }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        session?: WidgetSessionState | null;
+      };
+
+      if (!response.ok && response.status !== 400) {
+        setOtpError(data.error || "Could not continue. Please try again.");
+        return;
+      }
+
+      if (data.session) {
+        setSession(data.session);
+      }
+      setVerificationRequired(null);
+      setOtpCode("");
+      setOtpNotice("Continuing as a new conversation. Your earlier conversations aren't linked to this chat.");
     } catch {
       setOtpError("Could not reach the server. Please try again.");
     } finally {
@@ -1762,7 +1809,28 @@ export function ChatbotWidgetClient({
               </button>
             </form>
             {otpError ? <p className="mt-2 text-xs text-red-600">{otpError}</p> : null}
+            <button
+              type="button"
+              disabled={isVerifyingOtp}
+              onClick={() => void skipOtpVerification()}
+              className="mt-2 text-xs font-medium text-slate-500 underline underline-offset-2 hover:text-slate-700 disabled:opacity-60"
+            >
+              Didn&apos;t get it? Continue without linking
+            </button>
           </section>
+        ) : null}
+        {otpNotice && !verificationRequired ? (
+          <div className="flex items-start justify-between gap-2 rounded-[18px] border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+            <p>{otpNotice}</p>
+            <button
+              type="button"
+              onClick={() => setOtpNotice("")}
+              aria-label="Dismiss"
+              className="shrink-0 text-slate-400 hover:text-slate-600"
+            >
+              ×
+            </button>
+          </div>
         ) : null}
         {pendingConfirmation && session?.status === "ACTIVE" && !leadPrompt ? (
           <section

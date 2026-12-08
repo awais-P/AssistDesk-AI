@@ -463,7 +463,7 @@ const checkAvailability: BuiltInDefinition = {
   key: "check_availability",
   name: "Check appointment availability",
   description:
-    "List free appointment slots (consultations, demos, service visits). Optionally for one date. Offer the customer a few options using the labels, and use the exact startsAt value when booking.",
+    "List free appointment slots (consultations, demos, service visits). Optionally for one date. Offer the customer a few options using the labels only (never show the startsAt value, it is for booking), and use the exact startsAt value when booking with book_appointment.",
   parameters: [{ name: "date", type: "string", description: "Optional day in YYYY-MM-DD format (the customer's preferred date).", required: false }],
   requiresConfirmation: false,
   effect: "READ",
@@ -481,7 +481,7 @@ const checkAvailability: BuiltInDefinition = {
       timeZone: result.timeZone,
       slotMinutes: result.slotMinutes,
       slots: result.slots,
-      note: result.slots.length === 0 ? "No free slots in that period. Offer another day." : "Offer two or three of these; book with the exact startsAt value.",
+      note: result.slots.length === 0 ? "No free slots in that period. Offer another day." : "Offer two or three of these by their labels (do not show startsAt); when the customer picks one, book it with book_appointment using its exact startsAt value.",
     };
   },
 };

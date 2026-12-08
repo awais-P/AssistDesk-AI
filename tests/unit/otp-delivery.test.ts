@@ -24,6 +24,9 @@ const CLEARED = {
 
 function spies({ recentFailure = false } = {}) {
   return {
+    findSession: vi
+      .spyOn(prisma.chatSession, "findUnique")
+      .mockResolvedValue({ workspaceId: "ws_1", visitorId: null, previousSessionId: null } as never),
     findEvent: vi.spyOn(prisma.sessionEvent, "findFirst").mockResolvedValue((recentFailure ? { id: "evt_old" } : null) as never),
     update: vi.spyOn(prisma.chatSession, "update").mockResolvedValue({ id: "sess_otp" } as never),
     createEvent: vi.spyOn(prisma.sessionEvent, "create").mockResolvedValue({ id: "evt_new" } as never),

@@ -1,6 +1,19 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+import type { CaptionStore } from "@/src/lib/voice-text";
 import type { VoiceCallStatus, VoiceTurn } from "./use-voice-call";
+
+/** The agent's words spoken so far; only this line re-renders with each word. */
+function LiveAgentLine({ store, agentName }: { store: CaptionStore; agentName: string }) {
+  const text = useSyncExternalStore(store.subscribe, store.get, store.get);
+
+  return text ? (
+    <li className="text-slate-800">
+      <span className="font-medium">{agentName}:</span> {text}
+    </li>
+  ) : null;
+}
 
 const statusLabel: Record<VoiceCallStatus, string> = {
   idle: "",
@@ -22,6 +35,8 @@ export function VoiceCallPanel({
   primaryColor,
   status,
   turns,
+  captionStore,
+  speakingReply,
   interim,
   error,
   muted,
@@ -34,6 +49,9 @@ export function VoiceCallPanel({
   primaryColor: string;
   status: VoiceCallStatus;
   turns: VoiceTurn[];
+  captionStore: CaptionStore;
+  /** A reply is being spoken: its words come from captionStore. */
+  speakingReply: boolean;
   interim: string;
   error: string;
   muted: boolean;
@@ -110,13 +128,14 @@ export function VoiceCallPanel({
         )}
       </div>
 
-      {recent.length > 0 || interim ? (
+      {recent.length > 0 || interim || speakingReply ? (
         <ol className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-sm" aria-label="Call transcript">
           {recent.map((turn) => (
             <li key={turn.id} className={turn.role === "caller" ? "text-slate-600" : "text-slate-800"}>
               <span className="font-medium">{turn.role === "caller" ? "You" : agentName}:</span> {turn.text}
             </li>
           ))}
+          {speakingReply ? <LiveAgentLine store={captionStore} agentName={agentName} /> : null}
           {interim ? (
             <li className="italic text-slate-400" aria-label="You are saying">
               {interim}…

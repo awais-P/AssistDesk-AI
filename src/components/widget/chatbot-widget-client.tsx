@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ReactMarkdown from "react-markdown";
 import { defaultChatbotWelcomeMessage } from "@/src/lib/chatbot-config";
 import { validateLeadFieldValue, type PublicLeadForm } from "@/src/lib/lead-form";
@@ -9,6 +9,7 @@ import { readReplyStream } from "@/src/lib/reply-stream-client";
 import { VoiceCallPanel } from "./voice-call-panel";
 import { isVoiceSupported, useVoiceCall } from "./use-voice-call";
 import { closeOpenMarkdown } from "@/src/lib/streaming-markdown";
+import type { CaptionStore } from "@/src/lib/voice-text";
 import {
   WIDGET_MESSAGE_TYPE,
   WIDGET_SESSION_HEADER,
@@ -37,9 +38,9 @@ type WidgetMessage = {
 
 /**
  * During a voice call, the AI replies to what the caller just said, which the chat holds back
- * until they are spoken (`caption` comes from useVoiceCall). Null when nothing is held.
+ * until they are spoken (`caption` is useVoiceCall's captionTurn). Null when nothing is held.
  */
-function voiceHeldReply(messages: WidgetMessage[], caption: { said: string; text: string } | null) {
+function voiceHeldReply(messages: WidgetMessage[], caption: { said: string } | null) {
   if (!caption) {
     return null;
   }
@@ -59,7 +60,29 @@ function voiceHeldReply(messages: WidgetMessage[], caption: { said: string; text
   }
 
   const ids = messages.slice(lastCaller + 1).filter((message) => message.sender === "AI").map((message) => message.id);
-  return ids.length > 0 ? { ids: new Set(ids), lastId: ids[ids.length - 1], text: caption.text } : null;
+  return ids.length > 0 ? { ids: new Set(ids), lastId: ids[ids.length - 1] } : null;
+}
+
+/**
+ * Renders the words of a voice reply spoken so far. It subscribes to the caption store
+ * itself, so a new word re-renders only this part of the widget, never the whole chat.
+ */
+function LiveCaption({
+  store,
+  onChange,
+  children,
+}: {
+  store: CaptionStore;
+  onChange?: () => void;
+  children: (text: string) => ReactNode;
+}) {
+  const text = useSyncExternalStore(store.subscribe, store.get, store.get);
+
+  useEffect(() => {
+    onChange?.();
+  }, [text, onChange]);
+
+  return <>{children(text)}</>;
 }
 
 /** The team member's profile picture, or their initial when they have none. */
@@ -742,7 +765,7 @@ export function ChatbotWidgetClient({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, isSending, streamingReply, voice.caption?.text]);
+  }, [messages, isSending, streamingReply]);
 
   // Module 8 FE-1: the lead form is prefilled with what we already know about the visitor.
   const leadFieldValues = useMemo(() => {
@@ -1353,147 +1376,13 @@ export function ChatbotWidgetClient({
   const expiresInMs = sessionOpen && session?.expiresAt ? new Date(session.expiresAt).getTime() - now : null;
   const showExpiryWarning = expiresInMs !== null && expiresInMs > 0 && expiresInMs <= EXPIRY_WARNING_MS;
   const conversationEnded = Boolean(sessionToken) && session?.status === "CLOSED";
-  const heldReply = voiceHeldReply(messages, voice.caption);
-
-  return (
-    <div className="flex h-screen flex-col bg-white text-[#111827]">
-      <header
-        className="relative shrink-0 overflow-hidden rounded-b-[26px] px-6 pb-5 pt-6 text-white"
-        style={{ backgroundColor: config.primaryColor }}
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            {config.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={config.avatarUrl}
-                alt=""
-                className="h-11 w-11 rounded-full border-2 border-white/40 object-cover"
-              />
-            ) : (
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/20 text-lg font-semibold">
-                {config.name.charAt(0).toUpperCase()}
-              </span>
-            )}
-            <div>
-              <p className="text-xl font-semibold leading-tight">{config.name}</p>
-              <div className="mt-1.5 flex items-center gap-2 text-sm text-white/90">
-                <span className={`h-2.5 w-2.5 rounded-full ${statusDotClass}`} data-presence={presenceState} />
-                <span>{statusLabel}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {sessionOpen && messages.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setConfirmingEnd((current) => !current)}
-                className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-white/90 transition hover:bg-white/10"
-                aria-expanded={confirmingEnd}
-              >
-                End chat
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={closeWidget}
-              className="rounded-full p-2 text-white/90 transition hover:bg-white/10"
-              aria-label="Close chat window"
-              title="Close the window — your conversation stays open"
-            >
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="m7 7 10 10M17 7 7 17" />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        {confirmingEnd && sessionOpen ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/15 px-4 py-3 text-sm">
-            <span>End this conversation?</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmingEnd(false)}
-                className="rounded-full px-3 py-1 text-xs font-medium text-white/90 hover:bg-white/10"
-              >
-                Keep chatting
-              </button>
-              <button
-                type="button"
-                disabled={isEnding}
-                onClick={() => void endConversation()}
-                className="rounded-full bg-white px-3 py-1 text-xs font-semibold disabled:opacity-60"
-                style={{ color: config.primaryColor }}
-              >
-                {isEnding ? "Ending…" : "End chat"}
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </header>
-
-      {isPreview ? (
-        <p className="shrink-0 bg-amber-50 px-5 py-2 text-center text-xs text-amber-800">
-          Preview mode — only your team can open this link. Customers use the embed code.
-        </p>
-      ) : null}
-
-      {voice.status !== "idle" ? (
-        <VoiceCallPanel
-          agentName={config.agentName}
-          primaryColor={config.primaryColor}
-          status={voice.status}
-          turns={voice.turns}
-          interim={voice.interim}
-          error={voice.error}
-          muted={voice.muted}
-          lastLatencyMs={voice.lastLatencyMs}
-          onEnd={() => void voice.end()}
-          onToggleMute={voice.toggleMute}
-          onDismiss={voice.dismiss}
-        />
-      ) : null}
-
-      <main
-        ref={scrollRef}
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4"
-        aria-live="polite"
-      >
-        <div className="flex justify-start">
-          <div className="max-w-[82%] rounded-[22px] bg-[#eef4ff] px-5 py-3 text-sm leading-6 text-slate-700 shadow-sm">
-            {config.welcomeMessage || defaultChatbotWelcomeMessage}
-          </div>
-        </div>
-
-        {messages.length === 0 && config.conversationStarters.length > 0 && !inputDisabled ? (
-          <div className="flex flex-wrap justify-end gap-2">
-            {config.conversationStarters.map((starter) => (
-              <button
-                key={starter}
-                type="button"
-                disabled={isSending}
-                onClick={() => void sendMessage(starter)}
-                className="rounded-full border px-3.5 py-2 text-left text-sm transition hover:bg-slate-50"
-                style={{ borderColor: config.primaryColor, color: config.primaryColor }}
-              >
-                {starter}
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        {messages.map((listed) => {
-          // During a voice call the reply appears as it is spoken, not before.
-          const held = heldReply?.ids.has(listed.id) ?? false;
-
-          if (held && (listed.id !== heldReply?.lastId || !heldReply.text)) {
-            return null;
-          }
-
-          const message = held && heldReply ? { ...listed, content: heldReply.text } : listed;
-
+  const heldReply = voiceHeldReply(messages, voice.captionTurn);
+  const scrollToEnd = () => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  };
+  const renderMessage = (message: WidgetMessage) => {
           if (message.sender === DIVIDER_SENDER) {
             return (
               <div key={message.id} className="flex items-center gap-3 py-1 text-[11px] text-slate-400">
@@ -1645,6 +1534,151 @@ export function ChatbotWidgetClient({
               </div>
             </div>
           );
+  };
+
+  return (
+    <div className="flex h-screen flex-col bg-white text-[#111827]">
+      <header
+        className="relative shrink-0 overflow-hidden rounded-b-[26px] px-6 pb-5 pt-6 text-white"
+        style={{ backgroundColor: config.primaryColor }}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {config.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={config.avatarUrl}
+                alt=""
+                className="h-11 w-11 rounded-full border-2 border-white/40 object-cover"
+              />
+            ) : (
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/20 text-lg font-semibold">
+                {config.name.charAt(0).toUpperCase()}
+              </span>
+            )}
+            <div>
+              <p className="text-xl font-semibold leading-tight">{config.name}</p>
+              <div className="mt-1.5 flex items-center gap-2 text-sm text-white/90">
+                <span className={`h-2.5 w-2.5 rounded-full ${statusDotClass}`} data-presence={presenceState} />
+                <span>{statusLabel}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1">
+            {sessionOpen && messages.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setConfirmingEnd((current) => !current)}
+                className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-white/90 transition hover:bg-white/10"
+                aria-expanded={confirmingEnd}
+              >
+                End chat
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={closeWidget}
+              className="rounded-full p-2 text-white/90 transition hover:bg-white/10"
+              aria-label="Close chat window"
+              title="Close the window — your conversation stays open"
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="m7 7 10 10M17 7 7 17" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {confirmingEnd && sessionOpen ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/15 px-4 py-3 text-sm">
+            <span>End this conversation?</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmingEnd(false)}
+                className="rounded-full px-3 py-1 text-xs font-medium text-white/90 hover:bg-white/10"
+              >
+                Keep chatting
+              </button>
+              <button
+                type="button"
+                disabled={isEnding}
+                onClick={() => void endConversation()}
+                className="rounded-full bg-white px-3 py-1 text-xs font-semibold disabled:opacity-60"
+                style={{ color: config.primaryColor }}
+              >
+                {isEnding ? "Ending…" : "End chat"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </header>
+
+      {isPreview ? (
+        <p className="shrink-0 bg-amber-50 px-5 py-2 text-center text-xs text-amber-800">
+          Preview mode — only your team can open this link. Customers use the embed code.
+        </p>
+      ) : null}
+
+      {voice.status !== "idle" ? (
+        <VoiceCallPanel
+          agentName={config.agentName}
+          primaryColor={config.primaryColor}
+          status={voice.status}
+          turns={voice.turns}
+          captionStore={voice.captionStore}
+          speakingReply={voice.captionTurn !== null}
+          interim={voice.interim}
+          error={voice.error}
+          muted={voice.muted}
+          lastLatencyMs={voice.lastLatencyMs}
+          onEnd={() => void voice.end()}
+          onToggleMute={voice.toggleMute}
+          onDismiss={voice.dismiss}
+        />
+      ) : null}
+
+      <main
+        ref={scrollRef}
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4"
+        aria-live="polite"
+      >
+        <div className="flex justify-start">
+          <div className="max-w-[82%] rounded-[22px] bg-[#eef4ff] px-5 py-3 text-sm leading-6 text-slate-700 shadow-sm">
+            {config.welcomeMessage || defaultChatbotWelcomeMessage}
+          </div>
+        </div>
+
+        {messages.length === 0 && config.conversationStarters.length > 0 && !inputDisabled ? (
+          <div className="flex flex-wrap justify-end gap-2">
+            {config.conversationStarters.map((starter) => (
+              <button
+                key={starter}
+                type="button"
+                disabled={isSending}
+                onClick={() => void sendMessage(starter)}
+                className="rounded-full border px-3.5 py-2 text-left text-sm transition hover:bg-slate-50"
+                style={{ borderColor: config.primaryColor, color: config.primaryColor }}
+              >
+                {starter}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {messages.map((listed) => {
+          // During a voice call the reply appears as it is spoken, not before. Only this bubble
+          // re-renders with each word, so the rest of the chat stays still while audio plays.
+          if (heldReply?.ids.has(listed.id)) {
+            return listed.id === heldReply.lastId ? (
+              <LiveCaption key={listed.id} store={voice.captionStore} onChange={scrollToEnd}>
+                {(text) => (text ? renderMessage({ ...listed, content: text }) : null)}
+              </LiveCaption>
+            ) : null;
+          }
+
+          return renderMessage(listed);
         })}
 
         {streamingReply ? (

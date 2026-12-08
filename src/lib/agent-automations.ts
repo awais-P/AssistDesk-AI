@@ -23,7 +23,7 @@ export const defaultAgentAutomations = [
   {
     key: "set-priority",
     title: "Set Priority",
-    description: "AI classifies and sets the ticket priority level",
+    description: "Sets the ticket priority from keywords in the ticket (rule-based, instant)",
     triggerType: "INCOMING",
     summary: "Levels: low, medium, high, urgent",
     isEnabled: false,
@@ -32,7 +32,7 @@ export const defaultAgentAutomations = [
   {
     key: "set-tags",
     title: "Set Tags",
-    description: "AI classifies and adds tags to the ticket",
+    description: "Adds tags such as billing, delivery or order from keywords in the ticket (rule-based, instant)",
     triggerType: "INCOMING",
     summary: "",
     isEnabled: true,
@@ -91,7 +91,9 @@ export async function ensureAgentAutomationDefaults(
             key: automation.key,
           },
         },
-        update: {},
+        // Title and description are ours (not editable), so agents created earlier get the
+        // current wording; whether it is on and its settings stay as the business set them.
+        update: { title: automation.title, description: automation.description },
         create: {
           workspaceId,
           agentId,

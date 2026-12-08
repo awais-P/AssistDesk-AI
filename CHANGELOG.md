@@ -18,6 +18,23 @@ Entry template:
 
 ---
 
+## 2026-12-08 — Voice captions without choppy audio; honest ticket automations
+**Module:** M6 – voice channel, M2/M9 – ticket automations   **Author:** Muhammad Awais
+**Files:**
+- src/lib/voice-text.ts, src/components/widget/use-voice-call.ts, src/components/widget/chatbot-widget-client.tsx, src/components/widget/voice-call-panel.tsx
+- src/lib/agent-automations.ts, src/lib/ticket-workflow.ts
+- tests/unit/voice.test.ts (UT-89.07), tests/unit/ticket-automations.test.ts (new, UT-90)
+
+**Voice: choppy audio after the caption update.**
+- Cause: each newly spoken word set React state in the voice hook, which re-rendered the whole widget (every chat bubble's Markdown) several times a second while audio played. The busy main thread handled the arriving audio late, so playback stuttered.
+- Fix: the words go to a small caption store (`createCaptionStore`). Only two leaf components subscribe to it (`LiveCaption` for the chat bubble, `LiveAgentLine` in the call panel) with `useSyncExternalStore`. The widget itself re-renders only when a reply starts and ends.
+
+**Ticket automations: wording and keywords.**
+- "Set Priority" and "Set Tags" said "AI classifies…", but they are keyword rules (`classifyPriority`, `deriveTagNames`). The descriptions now say so; existing agents get the new wording too (`ensureAgentAutomationDefaults` refreshes title and description, never on/off or settings).
+- The HR tags "leave" and "payroll" (left from a template) are replaced by "delivery" and "order". Damaged, missing, undelivered or wrong items are High priority; delivery and order questions are Medium.
+
+**Tests:** UT-89.07 (the caption store notifies only on change), UT-90.01–.04 (tags, priority, wording). Unit tests 480/480, typecheck and lint clean. Smoothness to be checked on the live site after deploy.
+
 ## 2026-12-08 — Voice calls: text appears as the agent speaks; fewer cut-off turns
 **Module:** M6 – LLM management (voice channel), M1 – widget   **Author:** Muhammad Awais
 **Files:**

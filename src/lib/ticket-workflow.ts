@@ -37,6 +37,10 @@ function buildTicketContext(ticket: {
     .join("\n");
 }
 
+/**
+ * "Set Priority" automation: a rule-based classifier on purpose (instant, free, the same
+ * result every time, easy to explain). The AI model is kept for replies.
+ */
 export function classifyPriority(value: string) {
   const content = normalize(value);
 
@@ -49,28 +53,29 @@ export function classifyPriority(value: string) {
   }
 
   if (
-    /\b(high|error|bug|broken|refund|payroll|payment|invoice|unable|failed|cannot access)\b/.test(
+    /\b(high|error|bug|broken|refund|payment|invoice|unable|failed|cannot access|damaged|missing|not delivered|wrong item)\b/.test(
       content,
     )
   ) {
     return "HIGH" as const;
   }
 
-  if (/\b(question|follow up|clarify|leave|schedule|request)\b/.test(content)) {
+  if (/\b(question|follow up|clarify|schedule|request|delivery|order)\b/.test(content)) {
     return "MEDIUM" as const;
   }
 
   return "LOW" as const;
 }
 
-function deriveTagNames(value: string) {
+/** "Set Tags" automation: tags from keywords in the ticket (rule-based, like Set Priority). */
+export function deriveTagNames(value: string) {
   const content = normalize(value);
   const tagMap: Array<{ name: string; pattern: RegExp }> = [
     { name: "billing", pattern: /\b(billing|invoice|payment|refund|charge)\b/ },
     { name: "technical", pattern: /\b(error|bug|issue|technical|broken|failed)\b/ },
     { name: "account", pattern: /\b(account|login|password|access|locked)\b/ },
-    { name: "leave", pattern: /\b(leave|vacation|time off)\b/ },
-    { name: "payroll", pattern: /\b(payroll|salary|payslip)\b/ },
+    { name: "delivery", pattern: /\b(delivery|delivered|deliver|rider|courier|shipping|shipment|parcel|late)\b/ },
+    { name: "order", pattern: /\b(order|orders|item|items|product|purchase|cart)\b/ },
     { name: "sales", pattern: /\b(quote|pricing|sales|demo)\b/ },
     { name: "urgent", pattern: /\b(urgent|asap|critical|immediately)\b/ },
   ];

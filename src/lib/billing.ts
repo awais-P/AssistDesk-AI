@@ -40,6 +40,11 @@ export function billingMode(): "stripe" | "test" | "off" {
   return "off";
 }
 
+/** True when the Stripe key is a sandbox (test-mode) key: Stripe takes no real money. */
+export function isStripeSandbox(key = process.env.STRIPE_SECRET_KEY) {
+  return /^(sk|rk)_test_/.test(key?.trim() ?? "");
+}
+
 function stripe(): StripeLike {
   if (stripeOverride) return stripeOverride;
   const key = process.env.STRIPE_SECRET_KEY?.trim();

@@ -18,6 +18,14 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Stripe sandbox on Railway: Billing page shows the test card
+**Module:** M3 – subscription & payment   **Author:** Muhammad Awais
+**Files:** src/lib/billing.ts (`isStripeSandbox`), app/api/billing/route.ts (`sandbox` flag), src/components/dashboard/billing-workspace.tsx (banner), tests/unit/stripe-sandbox.test.ts (new, UT-103)
+
+Stripe (Checkout, signed webhooks, portal, invoices) was already built; production only needs the keys. With a Stripe **sandbox** key (`sk_test_…` / `rk_test_…`) the Billing page now shows a blue "Stripe sandbox" banner with the test card 4242 4242 4242 4242, so a demo payment is clearly not real money. Live keys show no banner. Setup: `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in Railway, webhook endpoint `<app>/api/billing/webhook`.
+
+---
+
 ## 2026-12-09 — A returning customer's appointments survive email verification; the AI asks for the code
 **Module:** M5 – shared context (SEC-31 email verification), M2 – appointments   **Author:** Muhammad Awais
 **Files:** src/lib/contacts.ts (`mergeContacts`), src/lib/conversation-runtime.ts (`identityVerificationNote`), tests/integration/appointments-memory.int.ts (new, IT-44), tests/unit/verify-note.test.ts (new, UT-102)

@@ -6,6 +6,8 @@ import { RelativeTime } from "./notifications-bell";
 
 type BillingData = {
   mode: "stripe" | "test" | "off";
+  /** Stripe sandbox (test keys): checkout works, but no real money is taken. */
+  sandbox?: boolean;
   canManage: boolean;
   plans: PlanDefinition[];
   subscription: {
@@ -113,6 +115,12 @@ export function BillingWorkspace({ checkout }: { checkout: string | null }) {
       {data?.mode === "test" ? (
         <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
           Test mode: no payment provider is connected on this server, so plan changes are simulated and no money is taken. Set STRIPE_SECRET_KEY to use Stripe.
+        </p>
+      ) : null}
+      {data?.mode === "stripe" && data.sandbox ? (
+        <p className="mt-4 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-100">
+          Stripe sandbox: payments go through real Stripe Checkout, but no money is taken. Pay with the test card{" "}
+          <span className="font-mono">4242 4242 4242 4242</span>, any future expiry date, any CVC and any postcode.
         </p>
       ) : null}
       {data?.mode === "off" ? (

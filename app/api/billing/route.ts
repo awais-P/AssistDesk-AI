@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/src/lib/auth";
-import { billingMode, effectivePlan, loadUsage, usagePeriodStart } from "@/src/lib/billing";
+import { billingMode, effectivePlan, isStripeSandbox, loadUsage, usagePeriodStart } from "@/src/lib/billing";
 import { PLANS, PLAN_BY_KEY } from "@/src/lib/billing-plans";
 import { can } from "@/src/lib/permissions";
 import { prisma } from "@/src/lib/prisma";
@@ -24,6 +24,7 @@ export async function GET() {
 
   return NextResponse.json({
     mode: billingMode(),
+    sandbox: billingMode() === "stripe" && isStripeSandbox(),
     canManage: can(session.user, "billing.manage"),
     plans: PLANS,
     subscription: subscription

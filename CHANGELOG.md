@@ -18,6 +18,19 @@ Entry template:
 
 ---
 
+## 2026-12-09 — The AI never claims a booking it did not make, and finds every appointment of the customer
+**Module:** M2 – agentic tools, M5 – shared context   **Author:** Muhammad Awais
+**Files:** src/lib/conversation-runtime.ts (`actionHonestyPrompt`), src/lib/session-memory.ts, app/api/appointments/route.ts, src/components/dashboard/tools/appointments-workspace.tsx, tests/unit/booking-truth.test.ts (new, UT-100), tests/unit/appointments-in-context.test.ts
+
+**Problem (live, HomeCare PK):** in the website chat the AI told the customer "your appointment is booked for Friday 11 Dec at 10:00", but nothing was saved; asked later, it repeated that booking from the chat and did not see the 11:00 appointment the team had booked for the same customer.
+
+**Fixed:**
+- Every reply (with or without actions) now carries a rule: only say something was booked, confirmed, ordered, cancelled or refunded when an action actually did it; earlier chat messages are not proof. Agents without "Book appointment" are also told plainly that they cannot book: they note the time, say the team will confirm, and open a ticket if they can.
+- The customer memory finds upcoming appointments linked to the contact **or** booked with the contact's email or phone **or** in the current chat, so a team booking made before contacts were merged is still seen. "None booked" is also stated when the team books appointments, not only when an AI agent can.
+- The Appointments page says whether the AI can book: plan without AI actions, no agent with Actions on and "Book appointment" ticked, or which agents book (and reminds to tick "Check availability").
+
+---
+
 ## 2026-12-09 — Weekly booking schedule with closed dates; agents book without extra questions
 **Module:** M2 – agentic tools (appointments), M5 – shared context   **Author:** Muhammad Awais
 **Files:** src/lib/tools/appointments-math.ts, app/api/appointments/settings/route.ts, src/components/dashboard/tools/appointments-workspace.tsx, src/lib/agent-engine/run-agent.ts, src/lib/session-memory.ts, tests/unit/weekly-schedule.test.ts (new, UT-99), tests/unit/appointments-in-context.test.ts (UT-98.05)

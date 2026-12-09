@@ -58,6 +58,7 @@ type ListResponse = {
   settings: Settings;
   nextFreeSlots: Slot[];
   canEditSettings: boolean;
+  aiBooking?: { planAllowsActions: boolean; agentsThatBook: string[]; agentsMissingAvailability: string[] };
 };
 
 const views: Array<{ key: View; label: string }> = [
@@ -134,6 +135,44 @@ function formFrom(settings: Settings) {
     daysAhead: settings.daysAhead,
     reminderMinutes: settings.reminderMinutes ?? 60,
   };
+}
+
+/** Why chat bookings may not appear: shown above the list. */
+function AiBookingNotice({ status }: { status: NonNullable<ListResponse["aiBooking"]> }) {
+  const warn = "mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100";
+
+  if (!status.planAllowsActions) {
+    return (
+      <div role="status" className={warn}>
+        Your plan does not include AI actions, so the AI cannot book appointments in chat (it can only open a ticket). Upgrade in{" "}
+        <Link href="/dashboard/billing" className="underline">
+          Billing
+        </Link>{" "}
+        to let it book.
+      </div>
+    );
+  }
+
+  if (status.agentsThatBook.length === 0) {
+    return (
+      <div role="status" className={warn}>
+        No AI agent can book appointments yet, so chat requests are not saved here. Open{" "}
+        <Link href="/dashboard/ai-agents" className="underline">
+          AI Agents
+        </Link>
+        , choose the agent, and on its Actions tab turn Actions on and tick “Check availability” and “Book appointment”.
+      </div>
+    );
+  }
+
+  return (
+    <div role="status" className="mt-5 rounded-xl border border-emerald-400/20 bg-emerald-400/5 px-4 py-3 text-sm text-emerald-100">
+      The AI books appointments in chat for: {status.agentsThatBook.join(", ")}.
+      {status.agentsMissingAvailability.length
+        ? ` Also tick “Check availability” for ${status.agentsMissingAvailability.join(", ")} so it can offer free times.`
+        : ""}
+    </div>
+  );
 }
 
 function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit: boolean; onSaved: (settings: Settings) => void }) {
@@ -722,6 +761,8 @@ export function AppointmentsWorkspace() {
             Book appointment
           </button>
         </div>
+
+        {data?.aiBooking ? <AiBookingNotice status={data.aiBooking} /> : null}
 
         <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_320px]">
           <div className="min-w-0 space-y-4">

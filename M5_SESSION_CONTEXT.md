@@ -1,6 +1,6 @@
 # Module 5: Real-Time Context & Session Management
 
-> **Status:** about 90% implemented (29 Sep 2026). Everything in the 60% scope works end to end; voice is deferred (see §2).
+> **Status:** about 90% implemented (29 Sep 2026). Everything in the 60% scope works end to end. Voice was deferred at the 60% milestone (see §2) and added on 18 Nov 2026 (see §8). Updated 9 Dec 2026: cron schedule (§5.2) and email-code verification of website visitors (§6.3).
 > **Owner (Proposal work split):** Ahmad Mujtaba Shahid · built with Muhammad Awais
 > **Related files:** [CHANGELOG.md](CHANGELOG.md) (what changed and when) · [ROADMAP.md](ROADMAP.md) (plan and percentages) · `VULNERABILITIES.md` (local issue register)
 
@@ -40,7 +40,7 @@ The documents describe the ideal product. For the 60% milestone (15 Oct 2026) we
 
 | Document says | We built | Why |
 |---|---|---|
-| FE-2 example: *customer starts on WhatsApp and continues on a **voice call*** | Continuity across **Website widget ↔ WhatsApp ↔ Slack ↔ Email** | Voice (Deepgram/Vapi, Module 3) is outside the 60% scope. The mechanism is channel-agnostic: `VOICE` is already a channel value with its own expiry policy (10 min), so adding voice later means adding one more inbound adapter. |
+| FE-2 example: *customer starts on WhatsApp and continues on a **voice call*** | Continuity across **Website widget ↔ WhatsApp ↔ Slack ↔ Email** | Voice (Deepgram/Vapi, Module 3) is outside the 60% scope. The mechanism is channel-agnostic: `VOICE` is already a channel value with its own expiry policy (10 min), so adding voice later means adding one more inbound adapter. **Done 18 Nov 2026:** a widget voice call (Deepgram) is its own `VOICE` session linked to the visitor's chat and the same Contact (§8). |
 | "Unified Memory Buffer" (implied Redis) | A **Contact** record plus three memory layers in **PostgreSQL** | One database is simpler to run and demo, and it stays consistent. Everything lives in tables we can show in the viva. |
 | WebSockets for real-time updates | **Server-Sent Events (SSE)** with a polling fallback | Works on serverless and Next.js route handlers without a separate socket server. Measured delivery of a team reply to the widget: **2–52 ms** (PER-3 target 1 s). |
 | Redis-based rate limiter | **PostgreSQL rate limiter** (atomic upsert) | Shared across server instances and restarts, with no extra infrastructure. |
@@ -134,14 +134,14 @@ The migrations are `20260929180000_module5_sessions`, `20260929190000_module5_em
 | Slack | **4 h** | Threads pause naturally for hours. |
 | WhatsApp | **24 h** | Matches Meta's 24-hour customer-service window. |
 | Email | **7 days** | Email is slow by nature. *(Defined for later: email conversations currently run through Tickets, so no email chat session uses it.)* |
-| Voice (future) | **10 min** | A call is one sitting. *(Not used: there is no voice channel yet.)* |
+| Voice | **10 min** | A call is one sitting. *(Widget voice calls, added 18 Nov 2026.)* |
 | Any chat in human takeover | at least **60 min** | Agents need time to research. |
 
 Expiry is applied in three places, so it is prompt without depending on any one mechanism:
 
 1. **Lazily**, when the session is next used: a widget GET, POST or stream, or an inbound channel message.
 2. **When the dashboard looks**: the Chats page, the list API and the live stream each close due sessions.
-3. **On a schedule**: `GET/POST /api/cron/sessions` with `Authorization: Bearer $CRON_SECRET`, meant to run every ~5 minutes. It also removes old rate-limit counters. *Nothing in the repo schedules it yet (no `vercel.json`) and it needs `CRON_SECRET`; without it, sessions still expire lazily when used and when the Chats page loads.*
+3. **On a schedule**: `GET/POST /api/cron/sessions` with `Authorization: Bearer $CRON_SECRET`, meant to run every ~5 minutes. It also removes old rate-limit counters. *Scheduled since 16 Nov 2026 in two ways: the server itself runs the same expiry job every 5 minutes after it starts (`src/lib/background-jobs.ts`, started from `instrumentation.ts`; `ASSISTDESK_BACKGROUND_JOBS=false` turns it off), and `vercel.json` calls the route every 5 minutes on Vercel. The route itself needs `CRON_SECRET`. Sessions also still expire lazily when used and when the Chats page loads.*
 
 Closing a session writes the reason and resolution, posts a friendly notice to the customer (for example *"This conversation was closed after 30 minutes of inactivity. Send a message any time to start a new one — we'll remember what we talked about."*), logs `SESSION_EXPIRED` or `SESSION_CLOSED` with the duration, and schedules the final summary and the customer-memory update.
 
@@ -206,7 +206,8 @@ Anyone can type someone else's email into a website chat box, so memory must not
 |---|---|---|
 | WhatsApp, Slack, email | **Verified**: the provider asserts the identity, and replies go back to that identity | Full memory; email and phone always **masked** (`a***@example.com`, `*********4567`) |
 | Website, **same browser** as the customer (visitor id matches) | **Verified** | Same as above |
-| Website, only a **typed** email or phone matched | **Unverified** | Memory with every identifier **redacted** in code (`[number hidden]`, `[email hidden]`, `[phone hidden]`), plus a note that the identity is not verified. Sessions from unverified visitors are **labelled** in memory as "may not be this customer". |
+| Website, a **typed** email or phone matches a customer first seen elsewhere (another browser or channel) | **Not linked until verified** (`SEC-31`, since 5 Dec 2026) | The chat starts as a new visitor and a 6-digit code is emailed to the customer's address (valid 10 min, 5 attempts). Correct code → the visitor is linked to (merged into) the customer, the session is **verified** (`identityVerifiedAt`) and gets full memory. "Continue without linking", no email on file, or an email that cannot be sent → the chat goes on as a new conversation with **no** earlier history. Events: `IDENTITY_VERIFICATION_SENT` / `_SKIPPED` / `_NOT_SENT`. |
+| Website, any other session that is not verified | **Unverified** | Kept as a second layer: memory with every identifier **redacted** in code (`[number hidden]`, `[email hidden]`, `[phone hidden]`), plus a note that the identity is not verified. Sessions from unverified visitors are **labelled** in memory as "may not be this customer". |
 
 Additional rules:
 
@@ -369,9 +370,9 @@ The widget shows the server's "please wait N seconds" message and disables Send 
 
 - ~~Voice channel~~ implemented in Module 6 using Deepgram STT/TTS over the same conversation pipeline.
 - **Multi-instance real time:** the event bus is per instance, and other instances fall back to 2 s polling. Swap `realtime.ts` for Redis or Postgres `LISTEN/NOTIFY` when scaling out.
-- **Unverified web identity:** mitigated by redaction and labelling. Stronger verification (email OTP before linking) is future work (`SEC-31`).
+- **Unverified web identity:** a typed email or phone is linked only after an emailed code is entered (`SEC-31`, done 5 Dec 2026, §6.3); redaction and labelling remain as a second layer. A customer whose record has no email address cannot verify on the website yet.
 - Email sender addresses are trusted as-is (no SPF/DKIM check). AI replies still go only to the real address.
-- A contact's first browser is the "trusted" one. A customer on a second device is treated as unverified until they use WhatsApp, Slack or email.
+- A contact's first browser is the "trusted" one. A customer on a second device is verified by the emailed code, or by using WhatsApp, Slack or email.
 - Contacts has a `Hide anonymous visitors` toggle (`UI-39`), and editing a customer's long-term AI memory is restricted to `MANAGER` and above (`SEC-32`).
 
 ## 15. File map

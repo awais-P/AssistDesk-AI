@@ -13,6 +13,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
   }
 
   const checkout = Array.isArray(params.checkout) ? params.checkout[0] : params.checkout;
+  const sessionId = Array.isArray(params.session_id) ? params.session_id[0] : params.session_id;
 
-  return <BillingWorkspace checkout={checkout ?? null} />;
+  return <BillingWorkspace checkout={checkout ?? null} checkoutSessionId={sessionId ?? null} />;
 }

@@ -15,6 +15,7 @@ import { prisma } from "./prisma";
 import { appendSessionMessage, recordSessionEvent } from "./session-lifecycle";
 import { HISTORY_WINDOW, buildCustomerContext, isVerifiedIdentity, scheduleMemoryRefresh } from "./session-memory";
 import { loadAgentToolset } from "./tools/registry";
+import { visitorDeclinedVerification } from "./widget-session";
 
 const HISTORY_MESSAGE_LIMIT = HISTORY_WINDOW;
 
@@ -128,6 +129,8 @@ export async function generateSessionReply({
         customerName: true,
         customerEmail: true,
         customerPhone: true,
+        identityVerifiedAt: true,
+        pendingVerifyContactId: true,
         contact: { select: { visitorId: true } },
         workspace: { select: { settings: { select: { timezone: true } } } },
       },
@@ -167,7 +170,11 @@ export async function generateSessionReply({
     ? `${latest.content}${attachmentNote}`
     : attachmentNote.trim();
   const memory = { customerContext: customerContext.text, conversationSummary };
-  const runtimeAgent = toRuntimeAgent(agent, [extraSystemPrompt, actionHonestyPrompt(toolset.tools.map((tool) => tool.key))].filter(Boolean).join("\n\n"));
+  const verificationNote = session ? await identityVerificationNote(session, () => visitorDeclinedVerification(sessionId)) : null;
+  const runtimeAgent = toRuntimeAgent(
+    agent,
+    [extraSystemPrompt, actionHonestyPrompt(toolset.tools.map((tool) => tool.key)), verificationNote].filter(Boolean).join("\n\n"),
+  );
 
   // Calls: short spoken answers, and less of the provider's per-minute budget reserved.
   if (channel === "VOICE") {
@@ -301,4 +308,29 @@ export function actionHonestyPrompt(toolKeys: string[]) {
   }
 
   return rules.join(" ");
+}
+
+export const VERIFY_PENDING_NOTE =
+  "This visitor typed an email that belongs to an existing customer but has not entered the 6-digit code we emailed to it yet, so their earlier conversations, appointments and orders are hidden from you. If they ask about them, ask them to enter the code shown in this chat (and to check their spam folder); never guess or confirm their details.";
+export const VERIFY_SKIPPED_NOTE =
+  "This visitor chose not to verify their email with the code we sent, so their earlier conversations, appointments and orders are hidden from you. If they ask about them, explain that for their privacy these are only shown after the email code is entered, and offer to have the team confirm by email; never guess or confirm their details.";
+
+/**
+ * Website chats (SEC-31): a visitor who typed an existing customer's email only gets
+ * that customer's memory after entering the emailed code. Until then the AI is told why
+ * it cannot see their bookings, so it asks for the code instead of saying it has no access.
+ */
+export async function identityVerificationNote(
+  session: { channel: string; identityVerifiedAt: Date | null; pendingVerifyContactId: string | null; customerEmail: string | null },
+  declinedVerification: () => Promise<boolean>,
+) {
+  if (session.channel !== "WEB_WIDGET" || session.identityVerifiedAt) {
+    return null;
+  }
+
+  if (session.pendingVerifyContactId) {
+    return VERIFY_PENDING_NOTE;
+  }
+
+  return !session.customerEmail && (await declinedVerification()) ? VERIFY_SKIPPED_NOTE : null;
 }

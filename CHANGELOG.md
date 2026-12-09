@@ -18,6 +18,21 @@ Entry template:
 
 ---
 
+## 2026-12-09 — A returning customer's appointments survive email verification; the AI asks for the code
+**Module:** M5 – shared context (SEC-31 email verification), M2 – appointments   **Author:** Muhammad Awais
+**Files:** src/lib/contacts.ts (`mergeContacts`), src/lib/conversation-runtime.ts (`identityVerificationNote`), tests/integration/appointments-memory.int.ts (new, IT-44), tests/unit/verify-note.test.ts (new, UT-102)
+
+**Problem (live, HomeCare PK):** an appointment booked in the website chat was not known in a new incognito chat with the same email, and in the booking chat itself the AI said it had no access to bookings.
+
+**Root cause:** a new browser that types an existing customer's email is held on a temporary customer record until the emailed code is entered (SEC-31). When the code is entered the records are merged, but `mergeContacts` only moved chats, tickets and session events: **appointments, leads and escalations stayed on the temporary record and were unlinked when it was deleted**, so the AI could not find them. Until the code is entered, the AI also had no explanation and answered "I don't have access".
+
+**Fixed:**
+- `mergeContacts` also moves appointments, leads and escalations. IT-44.02/.03 fail without this fix and pass with it.
+- Website chats waiting for the code: the AI is told why the customer's history is hidden and asks for the 6-digit code (or, if the visitor skipped it, explains it is for their privacy and offers the team by email).
+- IT-44.01 confirms the full flow: booked on the customer's own browser, asked on a new browser → hidden before the code, listed after it.
+
+---
+
 ## 2026-12-09 — WhatsApp: "access token expired" alert, and a missing reply always says why
 **Module:** M5 – channels (WhatsApp/Slack)   **Author:** Muhammad Awais
 **Files:** src/lib/integrations/whatsapp.ts (`WhatsAppApiError`, `isWhatsAppTokenError`), src/lib/integrations/channel-inbound.ts (`reportDeliveryFailure`, `logNoReply`), app/api/integrations/whatsapp/webhook/[integrationId]/route.ts, tests/unit/whatsapp-token-alert.test.ts (new, UT-101)

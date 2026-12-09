@@ -1,6 +1,8 @@
 import { after } from "next/server";
 import { type AgentRuntimeConfig, generateCompletion, toRuntimeAgent } from "./llm-runtime";
+import { safeTimeZone } from "./analytics-math";
 import { prisma } from "./prisma";
+import { formatSlot } from "./tools/appointments-math";
 
 /**
  * Module 5 memory: the "Unified Memory Buffer" from the SRS, implemented in three layers.
@@ -390,13 +392,13 @@ export function isVerifiedIdentity(session: {
   return Boolean(session.visitorId && session.contact?.visitorId === session.visitorId);
 }
 
-async function isCrossChannelMemoryEnabled(workspaceId: string) {
+async function loadMemorySettings(workspaceId: string) {
   const settings = await prisma.workspaceSetting.findUnique({
     where: { workspaceId },
-    select: { crossChannelMemory: true },
+    select: { crossChannelMemory: true, timezone: true },
   });
 
-  return settings?.crossChannelMemory !== false;
+  return { enabled: settings?.crossChannelMemory !== false, timeZone: safeTimeZone(settings?.timezone) };
 }
 
 /**
@@ -420,7 +422,9 @@ export async function buildContactContext({
   /** False: identifiers are redacted from the memory (see isVerifiedIdentity). */
   verifiedIdentity?: boolean;
 }): Promise<CustomerContext> {
-  if (!(await isCrossChannelMemoryEnabled(workspaceId))) {
+  const memorySettings = await loadMemorySettings(workspaceId);
+
+  if (!memorySettings.enabled) {
     return { text: null, carriedSessions: [] };
   }
 
@@ -455,6 +459,13 @@ export async function buildContactContext({
         orderBy: { lastActivityAt: "desc" },
         take: 1,
         select: { status: true, intent: true, company: true },
+      },
+      // Booked on any channel, so the customer can ask about it anywhere.
+      appointments: {
+        where: { status: "BOOKED", startsAt: { gte: new Date() } },
+        orderBy: { startsAt: "asc" },
+        take: 3,
+        select: { startsAt: true, durationMinutes: true, topic: true },
       },
       tickets: {
         where: {
@@ -494,8 +505,13 @@ export async function buildContactContext({
     ? `Sales lead (${lead.status.toLowerCase()})${lead.company ? ` from ${lead.company}` : ""}${lead.intent ? `: ${lead.intent}` : ""}`
     : null;
 
+  const appointmentLines = contact.appointments.map(
+    (appointment) =>
+      `- ${formatSlot(appointment.startsAt, memorySettings.timeZone)} (${appointment.durationMinutes} min)${appointment.topic ? `: ${appointment.topic.replace(/\s+/g, " ").slice(0, 120)}` : ""}`,
+  );
+
   // Nothing beyond "we know this person" → no memory block.
-  if (!contact.memory && sessionLines.length === 0 && contact.tickets.length === 0 && !leadLine) {
+  if (!contact.memory && sessionLines.length === 0 && contact.tickets.length === 0 && !leadLine && appointmentLines.length === 0) {
     return { text: null, carriedSessions: [] };
   }
 
@@ -503,6 +519,7 @@ export async function buildContactContext({
     `Known customer (${identity.join(", ") || "identity from an earlier visit"}). Channels used: ${[...channels].map(channelLabel).join(", ")}.`,
     contact.memory ? `Profile: ${contact.memory}` : null,
     leadLine,
+    appointmentLines.length ? `Upcoming appointments (booked; ${memorySettings.timeZone} time):\n${appointmentLines.join("\n")}` : null,
     sessionLines.length ? `Recent conversations:\n${sessionLines.join("\n")}` : null,
     contact.tickets.length
       ? `Open tickets:\n${contact.tickets

@@ -270,7 +270,7 @@ const createTicket: BuiltInDefinition = {
   key: "create_ticket",
   name: "Create support ticket",
   description:
-    "Open a ticket for anything the team must follow up: a problem you cannot solve in chat (refunds, damaged items, account problems) or a request for something from the store (an order, a booking, a special request). Give a short subject and a full description of what the customer needs. Always tell the customer the ticket reference afterwards; the team's reply comes back in this chat.",
+    "Open a ticket for anything the team must follow up: a problem you cannot solve in chat (refunds, damaged items, account problems) or a request for something from the store (an order, a special request). Not for appointments when book_appointment is available: book those directly. Give a short subject and a full description of what the customer needs. Always tell the customer the ticket reference afterwards; the team's reply comes back in this chat.",
   parameters: [
     { name: "subject", type: "string", description: "Short summary, e.g. 'Damaged kettle, wants a replacement'.", required: true },
     { name: "description", type: "string", description: "Everything the team needs: what happened, order numbers, what the customer wants.", required: true },

@@ -18,6 +18,20 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Bookings become appointments, and every channel knows them
+**Module:** M2 – agentic tools, M5 – shared context   **Author:** Muhammad Awais
+**Files:** src/lib/agent-engine/run-agent.ts, src/lib/tools/builtin-tools.ts, src/lib/session-memory.ts, tests/unit/appointments-in-context.test.ts (new, UT-98)
+
+**Problem (live, HomeCare PK):** a customer picked "Thu 10 Dec, 09:00" in the website chat, and the agent opened ticket NW-13 saying the appointment request "has been logged"; the Appointments page stayed empty. On WhatsApp the agent then knew ticket NW-13 but said it could not see appointments.
+
+**Fixed:**
+- `create_ticket` listed "a booking" as a reason to open a ticket, so the model chose it over `book_appointment`. Bookings are removed from that description, and agents that have `book_appointment` get an extra rule: offer times from `check_availability`, book the chosen slot with `book_appointment`, never open a ticket instead and never say it is booked unless the booking succeeded.
+- The customer memory (`buildContactContext`) now lists up to 3 upcoming booked appointments in the workspace time zone, so the AI on WhatsApp, Slack, email and the website knows an appointment booked on another channel.
+
+**Notes:** the agent must have **Book appointment** ticked on its Actions tab; without it, a ticket is still the right fallback.
+
+---
+
 ## 2026-12-09 — Knowledge search tool finds shared sources
 **Module:** M10 – knowledge base, M2 – agentic tools   **Author:** Muhammad Awais
 **Files:** src/lib/tools/builtin-tools.ts, tests/unit/kb-tool-shared-sources.test.ts (new, UT-97)

@@ -43,7 +43,9 @@ type Appointment = {
   createdAt: string;
 };
 
-type Hours = { days: number[]; start: string; end: string };
+type TimeWindow = { start: string; end: string };
+type Schedule = Partial<Record<number, TimeWindow[]>>;
+type Hours = { schedule: Schedule; closedDates: string[]; days: number[]; start: string; end: string };
 type Settings = { timeZone: string; slotMinutes: number; hours: Hours; daysAhead: number; reminderMinutes?: number };
 type Slot = { startsAt: string; label: string };
 
@@ -90,41 +92,82 @@ function statusBadge(appointment: Appointment) {
   return new Date(appointment.startsAt).getTime() < Date.now() ? <Badge tone="warn">Awaiting outcome</Badge> : <Badge tone="read">Booked</Badge>;
 }
 
-function describeHours(settings: Settings) {
-  const days = settings.hours.days;
-  const contiguous = days.length > 1 && days.every((day, index) => index === 0 || day === days[index - 1] + 1);
-  const dayText = contiguous ? `${dayNames[days[0] - 1]}–${dayNames[days[days.length - 1] - 1]}` : days.map((day) => dayNames[day - 1]).join(", ");
-  return `${dayText}, ${settings.hours.start}–${settings.hours.end}`;
+const MAX_WINDOWS_PER_DAY = 4;
+
+function windowsText(windows: TimeWindow[] | undefined) {
+  return windows?.length ? windows.map((window) => `${window.start}–${window.end}`).join(", ") : "Closed";
 }
 
-function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit: boolean; onSaved: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({
-    days: settings.hours.days,
-    start: settings.hours.start,
-    end: settings.hours.end,
+/** Consecutive days with the same hours are grouped: "Mon–Fri 09:00–17:00". */
+function describeSchedule(schedule: Schedule) {
+  const groups: Array<{ from: number; to: number; text: string }> = [];
+
+  for (let day = 1; day <= 7; day += 1) {
+    const text = windowsText(schedule[day]);
+    const last = groups.at(-1);
+    if (last && last.text === text && last.to === day - 1) last.to = day;
+    else groups.push({ from: day, to: day, text });
+  }
+
+  return groups.map((group) => ({
+    days: group.from === group.to ? dayNames[group.from - 1] : `${dayNames[group.from - 1]}–${dayNames[group.to - 1]}`,
+    text: group.text,
+  }));
+}
+
+function formatClosedDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(
+    new Date(Date.UTC(year, month - 1, day)),
+  );
+}
+
+function cloneSchedule(schedule: Schedule): Schedule {
+  return Object.fromEntries(Object.entries(schedule).map(([day, windows]) => [day, (windows ?? []).map((window) => ({ ...window }))]));
+}
+
+function formFrom(settings: Settings) {
+  return {
+    schedule: cloneSchedule(settings.hours.schedule ?? {}),
+    closedDates: [...(settings.hours.closedDates ?? [])],
     slotMinutes: settings.slotMinutes,
     daysAhead: settings.daysAhead,
     reminderMinutes: settings.reminderMinutes ?? 60,
-  });
+  };
+}
+
+function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit: boolean; onSaved: (settings: Settings) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState(() => formFrom(settings));
+  const [newClosedDate, setNewClosedDate] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const today = dayKey(new Date().toISOString(), settings.timeZone);
+  const upcomingClosed = (settings.hours.closedDates ?? []).filter((date) => date >= today);
 
   useEffect(() => {
-    setForm({
-      days: settings.hours.days,
-      start: settings.hours.start,
-      end: settings.hours.end,
-      slotMinutes: settings.slotMinutes,
-      daysAhead: settings.daysAhead,
-      reminderMinutes: settings.reminderMinutes ?? 60,
-    });
+    setForm(formFrom(settings));
   }, [settings]);
+
+  function setDay(day: number, windows: TimeWindow[]) {
+    const schedule = { ...form.schedule };
+    if (windows.length) schedule[day] = windows;
+    else delete schedule[day];
+    setForm({ ...form, schedule });
+  }
+
+  function addClosedDate() {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newClosedDate) || form.closedDates.includes(newClosedDate)) return;
+    setForm({ ...form, closedDates: [...form.closedDates, newClosedDate].sort() });
+    setNewClosedDate("");
+  }
 
   async function save() {
     setIsSaving(true);
     setNotice(null);
-    const response = await fetch("/api/appointments/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(form) });
+    // Past closed dates no longer matter; drop them on save.
+    const payload = { ...form, closedDates: form.closedDates.filter((date) => date >= today) };
+    const response = await fetch("/api/appointments/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
     const body = await readJson<{ settings: Settings }>(response);
     setIsSaving(false);
 
@@ -135,7 +178,7 @@ function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit
 
     setEditing(false);
     setNotice({ tone: "success", text: "Saved. The AI now offers slots in these hours." });
-    onSaved();
+    onSaved(body.settings);
   }
 
   return (
@@ -154,7 +197,17 @@ function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between gap-3">
             <dt className="text-slate-500">Open</dt>
-            <dd className="text-right text-white">{describeHours(settings)}</dd>
+            <dd className="space-y-0.5 text-right text-white">
+              {describeSchedule(settings.hours.schedule ?? {}).map((row) => (
+                <div key={row.days}>
+                  <span className="text-slate-400">{row.days}</span> {row.text}
+                </div>
+              ))}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-slate-500">Closed dates</dt>
+            <dd className="text-right text-white">{upcomingClosed.length ? upcomingClosed.map(formatClosedDate).join(", ") : "None"}</dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-slate-500">Slot length</dt>
@@ -179,38 +232,123 @@ function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit
       ) : (
         <div className="space-y-4">
           <fieldset>
-            <legend className="mb-2 text-xs font-medium text-slate-400">Working days</legend>
-            <div className="flex flex-wrap gap-1.5">
+            <legend className="mb-2 text-xs font-medium text-slate-400">Weekly schedule (each day can have up to {MAX_WINDOWS_PER_DAY} time ranges, e.g. a lunch break)</legend>
+            <div className="space-y-2">
               {dayNames.map((name, index) => {
                 const day = index + 1;
-                const on = form.days.includes(day);
+                const windows = form.schedule[day] ?? [];
+                const open = windows.length > 0;
                 return (
-                  <button
-                    key={name}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setForm({ ...form, days: on ? form.days.filter((item) => item !== day) : [...form.days, day].sort() })}
-                    className={`h-9 w-11 rounded-lg border text-xs font-semibold transition ${on ? "border-white bg-white text-[#050505]" : "border-white/10 text-slate-300 hover:border-white/30"}`}
-                  >
-                    {name}
-                  </button>
+                  <div key={name} className="rounded-lg border border-white/10 p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex items-center gap-2 text-xs font-semibold text-white">
+                        <input
+                          type="checkbox"
+                          checked={open}
+                          aria-label={`Open on ${name}`}
+                          onChange={() => setDay(day, open ? [] : [{ start: "09:00", end: "17:00" }])}
+                        />
+                        {name}
+                        {!open ? <span className="font-normal text-slate-500">Closed</span> : null}
+                      </label>
+                      {open && windows.length < MAX_WINDOWS_PER_DAY ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const last = windows.at(-1);
+                            setDay(day, [...windows, { start: last?.end ?? "09:00", end: "17:00" }]);
+                          }}
+                          className="rounded-md px-1.5 py-0.5 text-xs text-slate-300 hover:text-white"
+                        >
+                          + Range
+                        </button>
+                      ) : null}
+                    </div>
+                    {windows.map((window, position) => (
+                      <div key={position} className="mt-1.5 flex items-center gap-1">
+                        <input
+                          type="time"
+                          step={300}
+                          aria-label={`${name} range ${position + 1} from`}
+                          value={window.start}
+                          onChange={(event) => setDay(day, windows.map((item, at) => (at === position ? { ...item, start: event.target.value } : item)))}
+                          className={`${inputClass} h-9 min-w-0 flex-1 px-2`}
+                        />
+                        <span className="text-slate-500">–</span>
+                        <input
+                          type="time"
+                          step={300}
+                          aria-label={`${name} range ${position + 1} to`}
+                          value={window.end}
+                          onChange={(event) => setDay(day, windows.map((item, at) => (at === position ? { ...item, end: event.target.value } : item)))}
+                          className={`${inputClass} h-9 min-w-0 flex-1 px-2`}
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Remove ${name} range ${position + 1}`}
+                          onClick={() => setDay(day, windows.filter((_, at) => at !== position))}
+                          className="h-9 shrink-0 rounded-lg px-1.5 text-slate-400 hover:text-white"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 );
               })}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                const monday = form.schedule[1] ?? [];
+                const schedule = { ...form.schedule };
+                for (const day of [2, 3, 4, 5]) {
+                  if (monday.length) schedule[day] = monday.map((window) => ({ ...window }));
+                  else delete schedule[day];
+                }
+                setForm({ ...form, schedule });
+              }}
+              className="mt-2 text-xs text-slate-400 underline hover:text-white"
+            >
+              Copy Monday to Tue–Fri
+            </button>
+          </fieldset>
+          <fieldset>
+            <legend className="mb-2 text-xs font-medium text-slate-400">Closed dates (holidays; no slots are offered on these days)</legend>
+            <div className="flex gap-2">
+              <input
+                type="date"
+                aria-label="Closed date"
+                min={today}
+                value={newClosedDate}
+                onChange={(event) => setNewClosedDate(event.target.value)}
+                className={`${inputClass} h-9`}
+              />
+              <button type="button" onClick={addClosedDate} disabled={!newClosedDate} className={`${secondaryButtonClass} h-9`}>
+                Add
+              </button>
+            </div>
+            {form.closedDates.filter((date) => date >= today).length ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {form.closedDates
+                  .filter((date) => date >= today)
+                  .map((date) => (
+                    <span key={date} className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-xs text-white">
+                      {formatClosedDate(date)}
+                      <button
+                        type="button"
+                        aria-label={`Remove closed date ${date}`}
+                        onClick={() => setForm({ ...form, closedDates: form.closedDates.filter((item) => item !== date) })}
+                        className="text-slate-400 hover:text-white"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            ) : null}
           </fieldset>
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="hours-start" className="mb-1 block text-xs font-medium text-slate-400">
-                From
-              </label>
-              <input id="hours-start" type="time" step={300} value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })} className={inputClass} />
-            </div>
-            <div>
-              <label htmlFor="hours-end" className="mb-1 block text-xs font-medium text-slate-400">
-                To
-              </label>
-              <input id="hours-end" type="time" step={300} value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} className={inputClass} />
-            </div>
             <div>
               <label htmlFor="hours-slot" className="mb-1 block text-xs font-medium text-slate-400">
                 Slot length
@@ -244,7 +382,14 @@ function HoursCard({ settings, canEdit, onSaved }: { settings: Settings; canEdit
             </div>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setEditing(false)} className={`${secondaryButtonClass} h-10`}>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setForm(formFrom(settings));
+              }}
+              className={`${secondaryButtonClass} h-10`}
+            >
               Cancel
             </button>
             <button type="button" onClick={() => void save()} disabled={isSaving} className={primaryButtonClass}>
@@ -655,7 +800,12 @@ export function AppointmentsWorkspace() {
 
           {data ? (
             <div className="space-y-5">
-              <HoursCard settings={data.settings} canEdit={data.canEditSettings} onSaved={() => setReloadToken((token) => token + 1)} />
+              <HoursCard settings={data.settings} canEdit={data.canEditSettings} onSaved={(saved) => {
+                  // Show the saved hours at once, then refresh the free times.
+                  setData((current) => (current ? { ...current, settings: saved } : current));
+                  setReloadToken((token) => token + 1);
+                }}
+              />
               <Card title="Next free times" description="What the AI would offer a customer now.">
                 {data.nextFreeSlots.length ? (
                   <ul className="space-y-1.5 text-sm">

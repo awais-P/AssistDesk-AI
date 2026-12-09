@@ -18,6 +18,18 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Widget: "Please provide your email" dead end after skipping the email code
+**Module:** M5 – sessions (SEC-31), M1 – widget   **Author:** Muhammad Awais
+**Files:** app/api/widget/[widgetId]/messages/route.ts, tests/integration/prechat-email-skip.int.ts (new, IT-45)
+
+**Problem (live):** a visitor typed an email that belongs to an existing customer, skipped the email code, then ended the chat. Every new message was rejected with "Please provide your email before starting the chat." The widget still had the email, so it never showed the form again.
+
+**Cause:** for privacy (SEC-31) a skipped or unsent code keeps the typed email off the new chat for 24 hours, but the "email required" check only looked at the chat's saved email.
+
+**Fixed:** the check also accepts the email (and phone) the visitor submitted in the pre-chat form. The email is still not attached to the unverified chat. IT-45 fails without the fix (the exact error) and passes with it.
+
+---
+
 ## 2026-12-09 — Email loop stopped: AssistDesk ignores its own emails coming back in
 **Module:** M1 – email channel, M9 – escalation alerts   **Author:** Muhammad Awais
 **Files:** src/lib/email-mailbox.ts (`isOwnSenderAddress`, `automatedEmailReason`), src/lib/email-ingestion.ts (`ownSenderAddresses`, `emailFloodReason`), src/lib/mailer.ts (alert headers), app/api/integrations/email/inbound/route.ts, tests/unit/email-loop.test.ts (new, UT-105)

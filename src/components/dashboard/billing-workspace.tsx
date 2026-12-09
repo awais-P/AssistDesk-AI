@@ -52,7 +52,7 @@ function Meter({ label, used, limit }: { label: string; used: number; limit: num
   );
 }
 
-export function BillingWorkspace({ checkout }: { checkout: string | null }) {
+export function BillingWorkspace({ checkout, checkoutSessionId = null }: { checkout: string | null; checkoutSessionId?: string | null }) {
   const [data, setData] = useState<BillingData | null>(null);
   const [interval, setBillingInterval] = useState<BillingInterval>("MONTH");
   const [error, setError] = useState("");
@@ -68,16 +68,44 @@ export function BillingWorkspace({ checkout }: { checkout: string | null }) {
     }
     setData(body);
     if (body.subscription?.interval) setBillingInterval(body.subscription.interval);
+    return body;
   }, []);
 
   useEffect(() => {
-    void load();
-    // Stripe confirms a checkout by webhook a few seconds after the redirect.
-    if (checkout === "success") {
-      const timer = window.setTimeout(() => void load(), 4000);
-      return () => window.clearTimeout(timer);
+    if (checkout !== "success") {
+      void load();
+      return;
     }
-  }, [load, checkout]);
+
+    let stopped = false;
+    const timers: number[] = [];
+    const isActive = (body: BillingData | undefined) => Boolean(body?.subscription && body.subscription.plan !== "FREE" && ["ACTIVE", "TRIALING", "PAST_DUE"].includes(body.subscription.status));
+
+    async function confirmAndRefresh() {
+      // Ask the server to check this checkout with Stripe now (works even if the webhook is late).
+      if (checkoutSessionId) {
+        await fetch("/api/billing/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: checkoutSessionId }) }).catch(() => null);
+      }
+      // Then keep checking for up to ~30 seconds, in case the webhook is what activates it.
+      for (let attempt = 0; attempt < 10 && !stopped; attempt += 1) {
+        const body = await load();
+        if (isActive(body)) {
+          if (!stopped) {
+            setNotice("Thank you! Your plan is active.");
+            window.history.replaceState(null, "", "/dashboard/billing");
+          }
+          return;
+        }
+        await new Promise<void>((resolve) => timers.push(window.setTimeout(resolve, 3000)));
+      }
+    }
+
+    void confirmAndRefresh();
+    return () => {
+      stopped = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [load, checkout, checkoutSessionId]);
 
   async function act(key: string, action: string, body: unknown, success: (result: Record<string, unknown>) => string | null) {
     setBusy(key);

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/src/lib/access";
 import { userActor } from "@/src/lib/audit";
 import { getCurrentSession } from "@/src/lib/auth";
-import { BillingError, changePlan, openBillingPortal, setCancelAtPeriodEnd, startCheckout } from "@/src/lib/billing";
+import { BillingError, changePlan, confirmCheckout, openBillingPortal, setCancelAtPeriodEnd, startCheckout } from "@/src/lib/billing";
 import { isInterval, isPlanKey } from "@/src/lib/billing-plans";
 
 type RouteContext = { params: Promise<{ action: string }> };
@@ -16,7 +16,8 @@ function originOf(request: Request) {
  * - checkout `{ plan, interval }`: Stripe Checkout (or the dev TEST mode) for a paid plan;
  * - change `{ plan, interval }`: upgrade or downgrade with proration;
  * - cancel `{ cancel }`: cancel at the end of the period, or undo that;
- * - portal: Stripe's customer portal (card, invoices).
+ * - portal: Stripe's customer portal (card, invoices);
+ * - confirm `{ sessionId }`: on return from Checkout, activate the plan without waiting for the webhook.
  */
 export async function POST(request: Request, context: RouteContext) {
   const session = await getCurrentSession();
@@ -32,7 +33,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { action } = await context.params;
-  const body = ((await request.json().catch(() => ({}))) ?? {}) as { plan?: unknown; interval?: unknown; cancel?: unknown };
+  const body = ((await request.json().catch(() => ({}))) ?? {}) as { plan?: unknown; interval?: unknown; cancel?: unknown; sessionId?: unknown };
   const actor = { ...userActor(session.user), id: session.user.id };
   const { workspaceId } = session.user;
 
@@ -57,6 +58,12 @@ export async function POST(request: Request, context: RouteContext) {
         }
         const subscription = await setCancelAtPeriodEnd({ workspaceId, cancel: body.cancel, actor, request });
         return NextResponse.json({ cancelAtPeriodEnd: subscription.cancelAtPeriodEnd, currentPeriodEnd: subscription.currentPeriodEnd });
+      }
+      case "confirm": {
+        if (typeof body.sessionId !== "string") {
+          return NextResponse.json({ error: "Missing checkout session." }, { status: 400 });
+        }
+        return NextResponse.json(await confirmCheckout({ workspaceId, sessionId: body.sessionId }));
       }
       case "portal":
         return NextResponse.json({ url: await openBillingPortal(workspaceId, originOf(request)) });

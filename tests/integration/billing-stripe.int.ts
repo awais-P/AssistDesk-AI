@@ -22,6 +22,7 @@ vi.mock("@/src/lib/auth", async (original) => ({
 const signer = new Stripe("fake-key-for-tests");
 const calls: Array<{ method: string; args: unknown[] }> = [];
 const remoteSubscriptions = new Map<string, Record<string, unknown>>();
+const remoteCheckouts = new Map<string, Record<string, unknown>>();
 const record = (method: string, result: (...args: unknown[]) => unknown) => async (...args: unknown[]) => {
   calls.push({ method, args });
   return result(...args);
@@ -46,7 +47,12 @@ function remoteSubscription(id: string, workspaceId: string, plan: string, statu
 
 const fakeStripe = {
   customers: { create: record("customers.create", () => ({ id: "cus_test_1" })) },
-  checkout: { sessions: { create: record("checkout.sessions.create", () => ({ id: "cs_test_1", url: "https://checkout.stripe.test/session/cs_test_1" })) } },
+  checkout: {
+    sessions: {
+      create: record("checkout.sessions.create", () => ({ id: "cs_test_1", url: "https://checkout.stripe.test/session/cs_test_1" })),
+      retrieve: record("checkout.sessions.retrieve", (id) => remoteCheckouts.get(String(id))),
+    },
+  },
   subscriptions: {
     retrieve: record("subscriptions.retrieve", (id) => remoteSubscriptions.get(String(id))),
     update: record("subscriptions.update", (id) => remoteSubscriptions.get(String(id))),
@@ -180,5 +186,25 @@ describe("IT-27 Stripe payments, renewals and invoices - Module 3 FE-2, FE-3, FE
   it("IT-27.08 the customer portal opens Stripe's page for this customer", async () => {
     expect(await (await post("portal", {})).json()).toEqual({ url: "https://billing.stripe.test/portal" });
     expect(calls.find((call) => call.method === "billingPortal.sessions.create")!.args[0]).toMatchObject({ customer: "cus_test_1" });
+  });
+
+  it("IT-27.09 returning from Checkout activates the plan and stores the invoice without waiting for the webhook; other workspaces' or unpaid checkouts are refused", async () => {
+    await prisma.subscription.update({ where: { workspaceId }, data: { plan: "FREE", status: "INCOMPLETE", providerSubscriptionId: null } });
+    remoteSubscriptions.set("sub_test_2", {
+      ...remoteSubscription("sub_test_2", workspaceId, "STARTER"),
+      latest_invoice: { id: `in_confirm_${suffix}`, object: "invoice", customer: "cus_test_1", number: `AD-CONFIRM-${suffix}`, status: "paid", currency: "usd", amount_due: 1900, amount_paid: 1900, lines: { data: [] } },
+    });
+    remoteCheckouts.set("cs_test_paid", { id: "cs_test_paid", status: "complete", payment_status: "paid", subscription: "sub_test_2", customer: "cus_test_1", metadata: { workspaceId } });
+    remoteCheckouts.set("cs_test_unpaid", { id: "cs_test_unpaid", status: "open", payment_status: "unpaid", subscription: null, metadata: { workspaceId } });
+    remoteCheckouts.set("cs_test_other", { id: "cs_test_other", status: "complete", payment_status: "paid", subscription: "sub_test_2", metadata: { workspaceId: "someone-elses-workspace" } });
+
+    expect(await (await post("confirm", { sessionId: "cs_test_unpaid" })).json()).toEqual({ confirmed: false });
+    expect((await post("confirm", { sessionId: "cs_test_other" })).status).toBe(403);
+    expect((await post("confirm", {})).status).toBe(400);
+    expect(await subscription()).toMatchObject({ plan: "FREE", status: "INCOMPLETE" });
+
+    expect(await (await post("confirm", { sessionId: "cs_test_paid" })).json()).toEqual({ confirmed: true, plan: "STARTER", status: "ACTIVE" });
+    expect(await subscription()).toMatchObject({ plan: "STARTER", status: "ACTIVE", providerSubscriptionId: "sub_test_2" });
+    expect(await prisma.invoice.findUnique({ where: { providerInvoiceId: `in_confirm_${suffix}` } })).toMatchObject({ workspaceId, status: "PAID", amountPaid: 1900 });
   });
 });

@@ -331,12 +331,49 @@ export async function startCheckout(input: { workspaceId: string; plan: PlanKey;
     client_reference_id: input.workspaceId,
     metadata: { workspaceId: input.workspaceId, plan: input.plan, interval: input.interval },
     subscription_data: { metadata: { workspaceId: input.workspaceId, plan: input.plan, interval: input.interval } },
-    success_url: `${input.origin}/dashboard/billing?checkout=success`,
+    // Stripe fills in {CHECKOUT_SESSION_ID}; the billing page confirms it on return (confirmCheckout).
+    success_url: `${input.origin}/dashboard/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${input.origin}/dashboard/billing?checkout=cancelled`,
     allow_promotion_codes: true,
   });
   await logBilling(input.workspaceId, input.actor, "billing.checkout_started", `${input.actor.name} started checkout for ${PLAN_BY_KEY.get(input.plan)!.name} (${input.interval.toLowerCase()}ly)`, input.request);
   return { url: session.url ?? `${input.origin}/dashboard/billing`, mode };
+}
+
+/**
+ * Called when the customer comes back from Stripe Checkout: asks Stripe for that checkout
+ * and, if it is paid, writes the subscription and its first invoice straight away. The
+ * webhook does the same; this makes the plan show up even when the webhook is late or
+ * not delivered. Only a checkout started for this workspace is accepted.
+ */
+export async function confirmCheckout(input: { workspaceId: string; sessionId: string }) {
+  if (billingMode() !== "stripe" || !/^cs_[A-Za-z0-9_]+$/.test(input.sessionId)) {
+    return { confirmed: false };
+  }
+
+  const session = (await stripe().checkout.sessions.retrieve(input.sessionId)) as unknown;
+  const owner = field(session, "metadata", "workspaceId") ?? field(session, "client_reference_id");
+
+  if (owner !== input.workspaceId) {
+    throw new BillingError("That checkout belongs to another workspace.", 403);
+  }
+
+  const paid = field(session, "status") === "complete" && ["paid", "no_payment_required"].includes(String(field(session, "payment_status")));
+  const subscriptionId = idOf(field(session, "subscription"));
+
+  if (!paid || !subscriptionId) {
+    return { confirmed: false };
+  }
+
+  const remote = await stripe().subscriptions.retrieve(subscriptionId, { expand: ["latest_invoice"] });
+  const synced = await syncStripeSubscription(remote);
+  const invoice = field(remote, "latest_invoice");
+
+  if (invoice && typeof invoice === "object") {
+    await syncStripeInvoice(invoice);
+  }
+
+  return { confirmed: Boolean(synced), plan: synced?.plan ?? null, status: synced?.status ?? null };
 }
 
 // ------------------------------------------------------------ change / cancel

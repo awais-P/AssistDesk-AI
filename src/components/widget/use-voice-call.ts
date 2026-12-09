@@ -114,6 +114,23 @@ export function isVoiceSupported() {
   );
 }
 
+/**
+ * Why this browser cannot call, or null when it can. Browsers switch the microphone off
+ * on a page opened over plain http (an https chat inside an http site counts too), and
+ * some in-app browsers (links opened inside WhatsApp, Instagram…) have no microphone at all.
+ */
+export function voiceUnsupportedReason() {
+  if (isVoiceSupported()) {
+    return null;
+  }
+
+  if (typeof window !== "undefined" && window.isSecureContext === false) {
+    return "Calls only work on a secure page. Open this website with https:// at the start of the address and try again.";
+  }
+
+  return "This browser cannot make calls. Open this website in Chrome or Safari and try again.";
+}
+
 export function useVoiceCall({
   widgetId,
   widgetToken,
@@ -989,6 +1006,13 @@ export function useVoiceCall({
     const state = call.current;
 
     if (state.active) {
+      return;
+    }
+
+    const unsupported = voiceUnsupportedReason();
+    if (unsupported) {
+      setError(unsupported);
+      setStatus("error");
       return;
     }
 

@@ -1,5 +1,5 @@
 import { NextResponse, after } from "next/server";
-import { handleChannelInbound } from "@/src/lib/integrations/channel-inbound";
+import { handleChannelInbound, reportDeliveryFailure } from "@/src/lib/integrations/channel-inbound";
 import { readIntegrationConfig } from "@/src/lib/integrations/config";
 import {
   parseWhatsAppMessages,
@@ -192,7 +192,9 @@ export async function POST(request: Request, context: WhatsAppWebhookRouteContex
         phoneNumberId: config.phoneNumberId,
         to: message.from,
         text: "Sorry, I can only read text, images, documents, and voice notes right now.",
-      }).catch((error) => console.error("[whatsapp] Failed to send notice:", error));
+      }).catch((error) =>
+        reportDeliveryFailure({ integration, channel: "WHATSAPP", error, what: "The unsupported-message notice" }),
+      );
     }
   });
 

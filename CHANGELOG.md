@@ -18,6 +18,19 @@ Entry template:
 
 ---
 
+## 2026-12-09 — WhatsApp: "access token expired" alert, and a missing reply always says why
+**Module:** M5 – channels (WhatsApp/Slack)   **Author:** Muhammad Awais
+**Files:** src/lib/integrations/whatsapp.ts (`WhatsAppApiError`, `isWhatsAppTokenError`), src/lib/integrations/channel-inbound.ts (`reportDeliveryFailure`, `logNoReply`), app/api/integrations/whatsapp/webhook/[integrationId]/route.ts, tests/unit/whatsapp-token-alert.test.ts (new, UT-101)
+
+**Problem (live):** WhatsApp replies stopped after the Meta token expired, with no warning; after a 60-day token was added the server log showed the customer's messages "received" and nothing else, so it was impossible to tell why there was no reply.
+
+**Added / fixed:**
+- Graph API errors keep Meta's error code. Code 190 or HTTP 401 (expired, revoked or wrong token) raises a red bell alert "WhatsApp access token expired or invalid" with the fix (System User token, expiration Never), and marks the connection as failing in Integrations. A later successful send clears it.
+- Every failed send (reply, hand-over notice, slow-down notice, unsupported-message notice) now goes through one reporter: server log, action log and bell. Before, the hand-over and slow-down notices failed silently.
+- When no AI reply is sent, the server log says why: conversation with the team (escalated), handed over now, too many messages, no agent chosen, agent not active, or no reply produced.
+
+---
+
 ## 2026-12-09 — The AI never claims a booking it did not make, and finds every appointment of the customer
 **Module:** M2 – agentic tools, M5 – shared context   **Author:** Muhammad Awais
 **Files:** src/lib/conversation-runtime.ts (`actionHonestyPrompt`), src/lib/session-memory.ts, app/api/appointments/route.ts, src/components/dashboard/tools/appointments-workspace.tsx, tests/unit/booking-truth.test.ts (new, UT-100), tests/unit/appointments-in-context.test.ts

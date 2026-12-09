@@ -6,6 +6,7 @@ import { extractContactDetails } from "../lead-form";
 import { evaluateLeadCapture } from "../leads";
 import { checkInboundEscalation } from "../escalation";
 import { prisma } from "../prisma";
+import { isWhatsAppTokenError } from "./whatsapp";
 import { RATE_LIMITS, consumeRateLimit } from "../rate-limit";
 import {
   appendSessionMessage,
@@ -21,6 +22,70 @@ type InboundIntegration = {
   agentId: string | null;
   name: string;
 };
+
+export const WHATSAPP_TOKEN_EXPIRED_TITLE = "WhatsApp access token expired or invalid";
+export const WHATSAPP_TOKEN_EXPIRED_HELP =
+  "Meta rejected the access token, so WhatsApp customers get no replies. In Meta Business Settings create a System User token with expiration Never (permissions whatsapp_business_messaging and whatsapp_business_management) and paste it in Integrations → WhatsApp.";
+
+/**
+ * A reply, notice or hand-over message could not be sent: logged, shown in the bell and,
+ * when Meta rejected the access token, the connection is marked as failing with the fix.
+ */
+export async function reportDeliveryFailure({
+  integration,
+  channel,
+  error,
+  what,
+  agentId = null,
+}: {
+  integration: InboundIntegration;
+  channel: InboundChannel;
+  error: unknown;
+  what: string;
+  agentId?: string | null;
+}) {
+  const message = error instanceof Error ? error.message : String(error);
+  const label = channel === "SLACK" ? "Slack" : "WhatsApp";
+  const tokenProblem = channel === "WHATSAPP" && isWhatsAppTokenError(error);
+  console.error(`[${channel.toLowerCase()}] ${integration.name}: ${what} could not be sent: ${message}`);
+
+  try {
+    await prisma.automationLog.create({
+      data: {
+        workspaceId: integration.workspaceId,
+        agentId,
+        action: `${channel}_DELIVERY`,
+        status: "FAILED",
+        summary: `${what} could not be delivered: ${message}`.slice(0, 500),
+      },
+    });
+
+    if (tokenProblem) {
+      await prisma.integration.update({
+        where: { id: integration.id },
+        data: { status: "ERROR", statusMessage: WHATSAPP_TOKEN_EXPIRED_HELP },
+        select: { id: true },
+      });
+    }
+
+    await createNotification({
+      workspaceId: integration.workspaceId,
+      type: tokenProblem ? "CHANNEL_TOKEN_EXPIRED" : "CHANNEL_DELIVERY_FAILED",
+      severity: "ERROR",
+      title: tokenProblem ? WHATSAPP_TOKEN_EXPIRED_TITLE : `${label} reply could not be delivered`,
+      body: (tokenProblem ? `${integration.name}: ${WHATSAPP_TOKEN_EXPIRED_HELP}` : `${integration.name}: ${message}`).slice(0, 300),
+      link: "/dashboard/integrations",
+      dedupeMinutes: 30,
+    });
+  } catch (reportError) {
+    console.error(`[${channel.toLowerCase()}] Could not record the delivery failure:`, reportError);
+  }
+}
+
+/** A message got no AI reply: the server log says why, so it is never silent. */
+function logNoReply(integration: InboundIntegration, channel: InboundChannel, why: string) {
+  console.info(`[${channel.toLowerCase()}] ${integration.name}: no AI reply sent: ${why}.`);
+}
 
 const RATE_LIMIT_NOTICE =
   "You're sending messages very quickly. Please wait a minute and try again.";
@@ -125,9 +190,12 @@ export async function handleChannelInbound({
 
     // Tell the customer once per window instead of silently dropping messages.
     if (limit.count === limit.limit + 1) {
-      await deliver(RATE_LIMIT_NOTICE).catch(() => undefined);
+      await deliver(RATE_LIMIT_NOTICE).catch((error) =>
+        reportDeliveryFailure({ integration, channel, error, what: "The slow-down notice" }),
+      );
     }
 
+    logNoReply(integration, channel, "the customer sent too many messages in a minute");
     return { status: "rate-limited" as const };
   }
 
@@ -200,24 +268,32 @@ export async function handleChannelInbound({
   if (trigger.escalated) {
     if (trigger.noticeMessage) {
       await deliver(trigger.noticeMessage.content).catch((error) =>
-        console.error(`[${channel.toLowerCase()}] Failed to deliver hand-over notice:`, error),
+        reportDeliveryFailure({ integration, channel, error, what: "The hand-over notice" }),
       );
     }
 
+    logNoReply(integration, channel, `the conversation was handed to the team (${trigger.decision?.trigger ?? "escalation"})`);
     return { status: "human" as const };
   }
 
   if (session.status === "ESCALATED") {
+    logNoReply(
+      integration,
+      channel,
+      "the conversation is with the team (escalated); reply from Escalations or Chats, or hand it back to the AI there",
+    );
     return { status: "human" as const };
   }
 
   if (!integration.agentId) {
+    logNoReply(integration, channel, "no AI agent is chosen for this connection (Integrations)");
     return { status: "no-agent" as const };
   }
 
   const agent = await loadAgentForReplies(integration.agentId);
 
   if (!agent || agent.status !== "ACTIVE") {
+    logNoReply(integration, channel, "the chosen AI agent is not active (AI Agents)");
     return { status: "agent-inactive" as const };
   }
 
@@ -232,37 +308,21 @@ export async function handleChannelInbound({
   });
 
   if (!result) {
+    logNoReply(integration, channel, "the AI produced no reply (for example the plan's monthly AI replies are used up)");
     return { status: "no-message" as const };
   }
 
   try {
     await deliver(result.message.content);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`[${channel.toLowerCase()}] Failed to deliver reply: ${message}`);
-
-    await prisma.automationLog.create({
-      data: {
-        workspaceId: integration.workspaceId,
-        agentId: agent.id,
-        action: `${channel}_DELIVERY`,
-        status: "FAILED",
-        summary: `Reply could not be delivered: ${message}`.slice(0, 500),
-      },
-    });
-
-    await createNotification({
-      workspaceId: integration.workspaceId,
-      type: "CHANNEL_DELIVERY_FAILED",
-      severity: "ERROR",
-      title: `${channel === "SLACK" ? "Slack" : "WhatsApp"} reply could not be delivered`,
-      body: `${integration.name}: ${message}`.slice(0, 300),
-      link: "/dashboard/integrations",
-      dedupeMinutes: 30,
-    });
-
+    await reportDeliveryFailure({ integration, channel, error, what: "The reply", agentId: agent.id });
     return { status: "delivery-failed" as const };
   }
+
+  // A working send clears an earlier "token expired" warning on the connection.
+  await prisma.integration
+    .updateMany({ where: { id: integration.id, status: "ERROR" }, data: { status: "CONNECTED", statusMessage: null } })
+    .catch(() => undefined);
 
   return { status: "replied" as const };
 }

@@ -19,7 +19,7 @@
 |---|---|
 | TypeScript (`tsc --noEmit`) | ✅ 0 errors |
 | ESLint | ✅ 0 errors, 5 warnings (`<img>` hints and one ARIA hint) |
-| Unit tests (Vitest) | ✅ **521/521** in 57 files (UT-01 … UT-100), 9 Dec, after the booking-truth fixes |
+| Unit tests (Vitest) | ✅ **526/526** in 58 files (UT-01 … UT-101), 9 Dec, after the WhatsApp token alert |
 | Integration tests on a real database (Vitest) | ✅ **232/232** in 31 files, + 1 opt-in real-model test skipped (IT-01 … IT-42), 6 Dec. 8 Dec: new IT-43 (chatbot plan limit) 3/3, run on its own |
 | End-to-end over HTTP (`scripts/e2e/e2e-all.mjs`, real AI) | ✅ **133/133** |
 | Browser tests (Playwright, Chrome, 93 tests in 21 specs) | ✅ every spec passes on a fresh database; the two real-time takeover tests sometimes need their automatic retry. A single 25-minute run of all specs on PGlite ends with "Server has closed the connection" errors partway through (OPS-10, the test database, not the app) |

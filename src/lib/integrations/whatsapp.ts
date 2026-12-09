@@ -62,6 +62,23 @@ export function whatsAppMediaKindForMime(mimeType: string | null | undefined): W
   return "document";
 }
 
+/** A Graph API error with Meta's error code (190: the access token expired or was revoked). */
+export class WhatsAppApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: number | null,
+  ) {
+    super(message);
+    this.name = "WhatsAppApiError";
+  }
+}
+
+/** Meta rejected the access token: expired (e.g. a temporary or 60-day token), revoked or wrong. */
+export function isWhatsAppTokenError(error: unknown) {
+  return error instanceof WhatsAppApiError && (error.code === 190 || error.status === 401);
+}
+
 async function graphRequest<T>(path: string, accessToken: string, init?: RequestInit) {
   const response = await fetch(graphUrl(path), {
     ...init,
@@ -72,11 +89,15 @@ async function graphRequest<T>(path: string, accessToken: string, init?: Request
     signal: AbortSignal.timeout(15_000),
   });
   const data = (await response.json().catch(() => ({}))) as T & {
-    error?: { message?: string };
+    error?: { message?: string; code?: number };
   };
 
   if (!response.ok) {
-    throw new Error(`WhatsApp API error: ${data.error?.message ?? response.status}`);
+    throw new WhatsAppApiError(
+      `WhatsApp API error: ${data.error?.message ?? response.status}`,
+      response.status,
+      typeof data.error?.code === "number" ? data.error.code : null,
+    );
   }
 
   return data;

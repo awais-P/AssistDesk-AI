@@ -18,6 +18,16 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Voice call button on phones: always shown, explains why a call can't start
+**Module:** M6 – voice (FE-6..8)   **Author:** Muhammad Awais
+**Files:** src/components/widget/use-voice-call.ts (`voiceUnsupportedReason`), src/components/widget/chatbot-widget-client.tsx, tests/unit/voice-unsupported.test.ts (new, UT-104)
+
+**Problem:** the call button did not appear on mobile. The widget hid it whenever the browser had no microphone API. Browsers remove that API on a page opened over plain **http** (an https chat inside an http site counts too), and http://homecare-pk.com loads without redirecting to https; some in-app browsers (links opened inside WhatsApp or Instagram) have no microphone at all.
+
+**Fixed:** the button is shown whenever calls are on for the chatbot. If the browser cannot call, tapping it opens the call panel with the reason: "open this website with https://" on an insecure page, or "open it in Chrome or Safari" in an in-app browser. **Site owner:** redirect http to https on homecare-pk.com (hosting / Cloudflare "Always use HTTPS").
+
+---
+
 ## 2026-12-09 — Stripe sandbox on Railway: Billing page shows the test card
 **Module:** M3 – subscription & payment   **Author:** Muhammad Awais
 **Files:** src/lib/billing.ts (`isStripeSandbox`), app/api/billing/route.ts (`sandbox` flag), src/components/dashboard/billing-workspace.tsx (banner), tests/unit/stripe-sandbox.test.ts (new, UT-103)

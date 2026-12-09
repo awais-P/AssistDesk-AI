@@ -7,7 +7,7 @@ import { validateLeadFieldValue, type PublicLeadForm } from "@/src/lib/lead-form
 import { QUICK_EMOJIS } from "@/src/lib/emoji-set";
 import { readReplyStream } from "@/src/lib/reply-stream-client";
 import { VoiceCallPanel } from "./voice-call-panel";
-import { isVoiceSupported, useVoiceCall } from "./use-voice-call";
+import { useVoiceCall } from "./use-voice-call";
 import { closeOpenMarkdown } from "@/src/lib/streaming-markdown";
 import type { CaptionStore } from "@/src/lib/voice-text";
 import {
@@ -514,11 +514,6 @@ export function ChatbotWidgetClient({
     identity: { name: contact.name, email: contact.email, phone: contact.phone, visitorId },
     chatSessionToken: sessionToken,
   });
-  const [voiceSupported, setVoiceSupported] = useState(false);
-
-  useEffect(() => {
-    setVoiceSupported(isVoiceSupported());
-  }, []);
 
   const widgetFetch = useCallback(
     (path: string, init?: RequestInit) =>
@@ -2229,7 +2224,7 @@ export function ChatbotWidgetClient({
                 </svg>
               )}
             </button>
-            {config.voiceEnabled && voiceSupported ? (
+            {config.voiceEnabled ? (
               <button
                 type="button"
                 className={`${iconButtonClass} ${voice.status !== "idle" && voice.status !== "ended" && voice.status !== "error" ? "bg-emerald-50 text-emerald-600" : ""}`}

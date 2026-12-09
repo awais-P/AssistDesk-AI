@@ -282,11 +282,14 @@ export async function POST(request: Request, context: WidgetMessagesRouteContext
     return NextResponse.json({ error: "Please provide your name before starting the chat." }, { status: 400 });
   }
 
-  if (chatbot.requireEmail && !session.customerEmail && !session.pendingVerifyEmail) {
+  // The pre-chat form counts even when SEC-31 holds the typed email back from this chat (an
+  // existing customer's email on a new browser, verification skipped or not sent): otherwise
+  // the widget, which still has the email, rejects every message without showing the form.
+  if (chatbot.requireEmail && !session.customerEmail && !session.pendingVerifyEmail && !customerEmail) {
     return NextResponse.json({ error: "Please provide your email before starting the chat." }, { status: 400 });
   }
 
-  if (chatbot.requirePhone && !session.customerPhone) {
+  if (chatbot.requirePhone && !session.customerPhone && !customerPhone) {
     return NextResponse.json({ error: "Please provide your phone number before starting the chat." }, { status: 400 });
   }
 

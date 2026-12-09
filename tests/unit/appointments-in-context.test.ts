@@ -47,6 +47,7 @@ describe("UT-98 bookings: the agent books instead of opening a ticket, and every
 
   it("UT-98.03 upcoming appointments are in the customer's memory, in the workspace time zone", async () => {
     vi.spyOn(prisma.workspaceSetting, "findUnique").mockResolvedValue({ crossChannelMemory: true, timezone: "Asia/Karachi" } as never);
+    vi.spyOn(prisma.agentTool, "count").mockResolvedValue(1 as never);
     const findContact = vi.spyOn(prisma.contact, "findFirst").mockResolvedValue(
       contactRow({
         appointments: [{ startsAt: new Date("2026-12-10T04:00:00Z"), durationMinutes: 30, topic: "Nurse visit" }],
@@ -63,8 +64,21 @@ describe("UT-98 bookings: the agent books instead of opening a ticket, and every
 
   it("UT-98.04 with no appointments, tickets or history there is still no memory block", async () => {
     vi.spyOn(prisma.workspaceSetting, "findUnique").mockResolvedValue({ crossChannelMemory: true, timezone: "Asia/Karachi" } as never);
+    vi.spyOn(prisma.agentTool, "count").mockResolvedValue(0 as never);
     vi.spyOn(prisma.contact, "findFirst").mockResolvedValue(contactRow() as never);
 
     expect((await buildContactContext({ workspaceId: "ws_1", contactId: "contact_1", currentChannel: "WHATSAPP" })).text).toBeNull();
+  });
+
+  it("UT-98.05 when booking is on, a customer with none booked is told so, so a ticket is never taken for an appointment", async () => {
+    vi.spyOn(prisma.workspaceSetting, "findUnique").mockResolvedValue({ crossChannelMemory: true, timezone: "Asia/Karachi" } as never);
+    vi.spyOn(prisma.agentTool, "count").mockResolvedValue(1 as never);
+    vi.spyOn(prisma.contact, "findFirst").mockResolvedValue(
+      contactRow({ tickets: [{ ticketNumber: "NW-13", subject: "Appointment request", status: "OPEN", previewText: "Thursday 09:00" }] }) as never,
+    );
+
+    const text = (await buildContactContext({ workspaceId: "ws_1", contactId: "contact_1", currentChannel: "WHATSAPP" })).text ?? "";
+    expect(text).toContain("Upcoming appointments: none booked. A ticket is not an appointment.");
+    expect(toolInstructions([tool("book_appointment")], "Asia/Karachi")).toMatch(/the topic is optional/);
   });
 });

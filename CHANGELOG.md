@@ -18,6 +18,22 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Weekly booking schedule with closed dates; agents book without extra questions
+**Module:** M2 – agentic tools (appointments), M5 – shared context   **Author:** Muhammad Awais
+**Files:** src/lib/tools/appointments-math.ts, app/api/appointments/settings/route.ts, src/components/dashboard/tools/appointments-workspace.tsx, src/lib/agent-engine/run-agent.ts, src/lib/session-memory.ts, tests/unit/weekly-schedule.test.ts (new, UT-99), tests/unit/appointments-in-context.test.ts (UT-98.05)
+
+**Added:**
+- Booking hours are now a weekly schedule: each day has its own time ranges (up to 4, e.g. Mon 09:00–13:00 and 14:00–17:00 for a lunch break, Sat 10:00–14:00, Sun closed), plus closed dates (holidays) where no slots are offered. "Copy Monday to Tue–Fri" in the editor.
+- Stored in the existing `WorkspaceSetting.appointmentHours` JSON as `{ schedule, closedDates }`, so **no migration**; the older `{ days, start, end }` is still read and still accepted by the API.
+- `computeFreeSlots` and `isBookableSlot` use each day's ranges; booking on a closed date is refused ("We are closed on that day.").
+
+**Fixed (live, HomeCare PK):**
+- After the customer said "yes" to a time, the agent asked what the service was instead of booking. The booking rule now says only a name and an email or phone are needed, the topic is optional, and book_appointment is called as soon as a time is picked.
+- The website agent called ticket NW-13 a "confirmed appointment". New rule: a ticket is not an appointment, and when booking is on, the customer memory says "Upcoming appointments: none booked" if there are none, on every channel.
+- The Booking hours card now shows the saved hours straight away.
+
+---
+
 ## 2026-12-09 — Bookings become appointments, and every channel knows them
 **Module:** M2 – agentic tools, M5 – shared context   **Author:** Muhammad Awais
 **Files:** src/lib/agent-engine/run-agent.ts, src/lib/tools/builtin-tools.ts, src/lib/session-memory.ts, tests/unit/appointments-in-context.test.ts (new, UT-98)

@@ -392,6 +392,14 @@ export function isVerifiedIdentity(session: {
   return Boolean(session.visitorId && session.contact?.visitorId === session.visitorId);
 }
 
+/** Whether any agent here can book appointments (book_appointment enabled and ticked). */
+async function isBookingEnabled(workspaceId: string) {
+  const count = await prisma.agentTool.count({
+    where: { workspaceId, key: "book_appointment", isEnabled: true, bindings: { some: {} } },
+  });
+  return count > 0;
+}
+
 async function loadMemorySettings(workspaceId: string) {
   const settings = await prisma.workspaceSetting.findUnique({
     where: { workspaceId },
@@ -422,7 +430,7 @@ export async function buildContactContext({
   /** False: identifiers are redacted from the memory (see isVerifiedIdentity). */
   verifiedIdentity?: boolean;
 }): Promise<CustomerContext> {
-  const memorySettings = await loadMemorySettings(workspaceId);
+  const [memorySettings, bookingEnabled] = await Promise.all([loadMemorySettings(workspaceId), isBookingEnabled(workspaceId)]);
 
   if (!memorySettings.enabled) {
     return { text: null, carriedSessions: [] };
@@ -519,7 +527,11 @@ export async function buildContactContext({
     `Known customer (${identity.join(", ") || "identity from an earlier visit"}). Channels used: ${[...channels].map(channelLabel).join(", ")}.`,
     contact.memory ? `Profile: ${contact.memory}` : null,
     leadLine,
-    appointmentLines.length ? `Upcoming appointments (booked; ${memorySettings.timeZone} time):\n${appointmentLines.join("\n")}` : null,
+    appointmentLines.length
+      ? `Upcoming appointments (booked; ${memorySettings.timeZone} time):\n${appointmentLines.join("\n")}`
+      : bookingEnabled
+        ? "Upcoming appointments: none booked. A ticket is not an appointment."
+        : null,
     sessionLines.length ? `Recent conversations:\n${sessionLines.join("\n")}` : null,
     contact.tickets.length
       ? `Open tickets:\n${contact.tickets

@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/src/lib/prisma";
-import { ingestIncomingEmail, runEmailAutomation } from "@/src/lib/email-ingestion";
+import { emailFloodReason, ingestIncomingEmail, ownSenderAddresses, runEmailAutomation } from "@/src/lib/email-ingestion";
+import { isOwnSenderAddress } from "@/src/lib/email-mailbox";
 import { RATE_LIMITS, consumeRateLimit, tooManyRequests } from "@/src/lib/rate-limit";
 
 type IncomingEmailPayload = {
@@ -86,6 +87,15 @@ export async function POST(request: Request) {
       { error: "Invalid webhook secret or the email integration is disabled." },
       { status: 401 },
     );
+  }
+
+  const skip = isOwnSenderAddress(fromEmail, ownSenderAddresses(integration))
+    ? "sent by AssistDesk itself"
+    : await emailFloodReason(integration.workspaceId, fromEmail);
+
+  if (skip) {
+    console.info(`[email] inbound webhook: skipped email (${skip}).`);
+    return NextResponse.json({ success: true, skipped: skip });
   }
 
   const limit = await consumeRateLimit(

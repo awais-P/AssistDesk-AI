@@ -18,6 +18,19 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Email loop stopped: AssistDesk ignores its own emails coming back in
+**Module:** M1 – email channel, M9 – escalation alerts   **Author:** Muhammad Awais
+**Files:** src/lib/email-mailbox.ts (`isOwnSenderAddress`, `automatedEmailReason`), src/lib/email-ingestion.ts (`ownSenderAddresses`, `emailFloodReason`), src/lib/mailer.ts (alert headers), app/api/integrations/email/inbound/route.ts, tests/unit/email-loop.test.ts (new, UT-105)
+
+**Problem (live):** escalation alerts sent through Brevo arrived in the connected Support Gmail from `<name>@<account>.brevosend.com` (Brevo rewrites an unverified Gmail sender). The mailbox only skipped its own exact address, so each alert became a new ticket (#44, #46 …), the AI answered it, and a new escalation alert went out: a loop. It used up the Groq per-minute quota, so a WhatsApp customer got no AI reply.
+
+**Fixed:**
+- Own emails are recognised: the platform sender, the mailbox, the support/forwarding address, and Brevo's `brevosend.com` rewrite of any of them; also any email carrying AssistDesk's `X-AssistDesk-Ticket` / `X-AssistDesk-Alert` headers. Applies to the IMAP mailbox and the inbound email webhook.
+- Team alerts are sent with `Auto-Submitted: auto-generated` and `X-AssistDesk-Alert`.
+- Loop breaker: a sender who opened 5 email tickets in 15 minutes is skipped (logged), whatever the cause.
+
+---
+
 ## 2026-12-09 — Voice call button on phones: always shown, explains why a call can't start
 **Module:** M6 – voice (FE-6..8)   **Author:** Muhammad Awais
 **Files:** src/components/widget/use-voice-call.ts (`voiceUnsupportedReason`), src/components/widget/chatbot-widget-client.tsx, tests/unit/voice-unsupported.test.ts (new, UT-104)

@@ -1,6 +1,7 @@
 import { Prisma } from "@/app/generated/prisma/client";
 import { resolveContact } from "./contacts";
 import { cleanReplySubject, normalizeMessageId, parseTicketReference, stripQuotedReply } from "./email-threading";
+import { platformFromAddress } from "./mailer";
 import { createNotification } from "./notifications";
 import { processIncomingTicket, processTicketFollowUp } from "./ticket-workflow";
 import { prisma } from "./prisma";
@@ -150,6 +151,41 @@ async function findThreadTicket(workspaceId: string, subject: string, fromEmail:
  * into its ticket (reopening it if needed), and anything else opens a new ticket.
  * Provider retries with the same Message-ID are ignored.
  */
+/** New email tickets one sender may open in EMAIL_FLOOD_WINDOW_MS before the rest are skipped. */
+export const EMAIL_FLOOD_LIMIT = 5;
+export const EMAIL_FLOOD_WINDOW_MS = 15 * 60 * 1000;
+
+/** AssistDesk's own sending addresses for this email integration (never a customer). */
+export function ownSenderAddresses(integration: { supportAddress: string | null; forwardingAddress: string | null }) {
+  return [platformFromAddress(), process.env.ASSISTDESK_SMTP_USER ?? "", integration.supportAddress ?? "", integration.forwardingAddress ?? ""]
+    .map((address) => address.trim().toLowerCase())
+    .filter((address) => address.includes("@"));
+}
+
+/**
+ * Loop breaker: a sender who opened EMAIL_FLOOD_LIMIT email tickets in the last 15 minutes
+ * is most likely an automatic system answering AssistDesk (or AssistDesk itself), so its
+ * further emails are skipped instead of creating ticket after ticket and AI reply after reply.
+ */
+export async function emailFloodReason(workspaceId: string, fromEmail: string) {
+  if (!fromEmail) {
+    return null;
+  }
+
+  const recent = await prisma.ticket.count({
+    where: {
+      workspaceId,
+      source: "EMAIL",
+      requesterEmail: { equals: fromEmail, mode: "insensitive" },
+      createdAt: { gte: new Date(Date.now() - EMAIL_FLOOD_WINDOW_MS) },
+    },
+  });
+
+  return recent >= EMAIL_FLOOD_LIMIT
+    ? `${recent} tickets from this sender in the last 15 minutes, most likely an automatic email loop`
+    : null;
+}
+
 export async function ingestIncomingEmail({
   integration,
   payload,

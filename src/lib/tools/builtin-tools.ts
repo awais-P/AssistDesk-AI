@@ -2,6 +2,7 @@ import { Prisma } from "@/app/generated/prisma/client";
 import { findActiveSessionEscalationAssignee } from "../assignment-sync";
 import { resolveContact, type ChannelKind } from "../contacts";
 import { normalizeEmail, normalizePhone } from "../identity";
+import { agentKnowledgeSourceWhere } from "../knowledge-agents";
 import { retrieveKnowledgeMatches } from "../knowledge-runtime";
 import { captureLead } from "../leads";
 import { ConnectorError, findShopifyOrder } from "../connectors";
@@ -576,8 +577,9 @@ const searchKnowledgeBase: BuiltInDefinition = {
       return { results: [] };
     }
 
+    // The agent's own sources and the shared ones linked to it, as in normal replies.
     const sources = await prisma.knowledgeSource.findMany({
-      where: { agentId: ctx.agentId, workspaceId: ctx.workspaceId, status: { not: "DELETED" } },
+      where: { ...agentKnowledgeSourceWhere(ctx.agentId), workspaceId: ctx.workspaceId, status: { not: "DELETED" } },
       select: { id: true, title: true, type: true, status: true, sourceUrl: true, rawText: true },
     });
     const matches = await retrieveKnowledgeMatches(String(values.query), sources);

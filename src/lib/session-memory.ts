@@ -392,12 +392,40 @@ export function isVerifiedIdentity(session: {
   return Boolean(session.visitorId && session.contact?.visitorId === session.visitorId);
 }
 
-/** Whether any agent here can book appointments (book_appointment enabled and ticked). */
-async function isBookingEnabled(workspaceId: string) {
-  const count = await prisma.agentTool.count({
-    where: { workspaceId, key: "book_appointment", isEnabled: true, bindings: { some: {} } },
+/** Whether this workspace books appointments (an agent can book, or the team has booked any). */
+async function areAppointmentsInUse(workspaceId: string) {
+  const [bookingTools, anyAppointment] = await Promise.all([
+    prisma.agentTool.count({ where: { workspaceId, key: "book_appointment", isEnabled: true, bindings: { some: {} } } }),
+    prisma.appointment.findFirst({ where: { workspaceId }, select: { id: true } }),
+  ]);
+  return bookingTools > 0 || Boolean(anyAppointment);
+}
+
+/**
+ * Upcoming appointments of this customer: linked to their contact, or booked with their
+ * email or phone (the team may book before the contacts are merged), or in this chat.
+ */
+function loadUpcomingAppointments(
+  workspaceId: string,
+  contact: { id: string; email: string | null; phone: string | null },
+  sessionId: string | null | undefined,
+) {
+  return prisma.appointment.findMany({
+    where: {
+      workspaceId,
+      status: "BOOKED",
+      startsAt: { gte: new Date() },
+      OR: [
+        { contactId: contact.id },
+        ...(contact.email ? [{ email: { equals: contact.email, mode: "insensitive" as const } }] : []),
+        ...(contact.phone ? [{ phone: contact.phone }] : []),
+        ...(sessionId ? [{ sessionId }] : []),
+      ],
+    },
+    orderBy: { startsAt: "asc" },
+    take: 3,
+    select: { startsAt: true, durationMinutes: true, topic: true },
   });
-  return count > 0;
 }
 
 async function loadMemorySettings(workspaceId: string) {
@@ -430,7 +458,7 @@ export async function buildContactContext({
   /** False: identifiers are redacted from the memory (see isVerifiedIdentity). */
   verifiedIdentity?: boolean;
 }): Promise<CustomerContext> {
-  const [memorySettings, bookingEnabled] = await Promise.all([loadMemorySettings(workspaceId), isBookingEnabled(workspaceId)]);
+  const [memorySettings, appointmentsInUse] = await Promise.all([loadMemorySettings(workspaceId), areAppointmentsInUse(workspaceId)]);
 
   if (!memorySettings.enabled) {
     return { text: null, carriedSessions: [] };
@@ -467,13 +495,6 @@ export async function buildContactContext({
         orderBy: { lastActivityAt: "desc" },
         take: 1,
         select: { status: true, intent: true, company: true },
-      },
-      // Booked on any channel, so the customer can ask about it anywhere.
-      appointments: {
-        where: { status: "BOOKED", startsAt: { gte: new Date() } },
-        orderBy: { startsAt: "asc" },
-        take: 3,
-        select: { startsAt: true, durationMinutes: true, topic: true },
       },
       tickets: {
         where: {
@@ -513,7 +534,9 @@ export async function buildContactContext({
     ? `Sales lead (${lead.status.toLowerCase()})${lead.company ? ` from ${lead.company}` : ""}${lead.intent ? `: ${lead.intent}` : ""}`
     : null;
 
-  const appointmentLines = contact.appointments.map(
+  // Booked on any channel, so the customer can ask about it anywhere.
+  const appointments = await loadUpcomingAppointments(workspaceId, contact, excludeSessionId);
+  const appointmentLines = appointments.map(
     (appointment) =>
       `- ${formatSlot(appointment.startsAt, memorySettings.timeZone)} (${appointment.durationMinutes} min)${appointment.topic ? `: ${appointment.topic.replace(/\s+/g, " ").slice(0, 120)}` : ""}`,
   );
@@ -529,7 +552,7 @@ export async function buildContactContext({
     leadLine,
     appointmentLines.length
       ? `Upcoming appointments (booked; ${memorySettings.timeZone} time):\n${appointmentLines.join("\n")}`
-      : bookingEnabled
+      : appointmentsInUse
         ? "Upcoming appointments: none booked. A ticket is not an appointment."
         : null,
     sessionLines.length ? `Recent conversations:\n${sessionLines.join("\n")}` : null,

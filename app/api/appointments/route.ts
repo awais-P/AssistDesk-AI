@@ -2,6 +2,7 @@ import { can } from "@/src/lib/permissions";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentSession } from "@/src/lib/auth";
+import { planIncludes } from "@/src/lib/billing";
 import { normalizeEmail, normalizePhone } from "@/src/lib/identity";
 import { prisma } from "@/src/lib/prisma";
 import { bookAppointment, findFreeSlots, loadAppointmentSettings } from "@/src/lib/tools/appointments";
@@ -70,7 +71,7 @@ export async function GET(request: Request) {
     ];
   }
 
-  const [settings, total, rows, upcomingCount, availability] = await Promise.all([
+  const [settings, total, rows, upcomingCount, availability, aiBooking] = await Promise.all([
     loadAppointmentSettings(workspaceId),
     prisma.appointment.count({ where }),
     prisma.appointment.findMany({
@@ -82,6 +83,7 @@ export async function GET(request: Request) {
     }),
     prisma.appointment.count({ where: { workspaceId, status: "BOOKED", startsAt: { gte: now } } }),
     findFreeSlots(workspaceId, null, now),
+    loadAiBookingStatus(workspaceId),
   ]);
 
   return NextResponse.json({
@@ -94,7 +96,38 @@ export async function GET(request: Request) {
     settings,
     nextFreeSlots: availability.slots,
     canEditSettings: can(session.user, "integrations.manage"),
+    aiBooking,
   });
+}
+
+/**
+ * Whether the AI can book here, and if not why: the plan has no AI actions, or no agent
+ * has Actions on with "Book appointment" ticked. Shown on the page so a team never
+ * wonders why chat bookings do not appear.
+ */
+async function loadAiBookingStatus(workspaceId: string) {
+  const [planAllowsActions, agents] = await Promise.all([
+    planIncludes(workspaceId, "actions"),
+    prisma.aIAgent.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: "asc" },
+      select: {
+        name: true,
+        toolsEnabled: true,
+        toolBindings: { select: { tool: { select: { key: true, isEnabled: true } } } },
+      },
+    }),
+  ]);
+  const ticked = (agent: (typeof agents)[number], key: string) =>
+    agent.toolBindings.some((binding) => binding.tool.key === key && binding.tool.isEnabled);
+
+  return {
+    planAllowsActions,
+    agentsThatBook: agents.filter((agent) => agent.toolsEnabled && ticked(agent, "book_appointment")).map((agent) => agent.name),
+    agentsMissingAvailability: agents
+      .filter((agent) => agent.toolsEnabled && ticked(agent, "book_appointment") && !ticked(agent, "check_availability"))
+      .map((agent) => agent.name),
+  };
 }
 
 type BookingPayload = { startsAt?: unknown; name?: unknown; email?: unknown; phone?: unknown; topic?: unknown };

@@ -167,7 +167,7 @@ export async function generateSessionReply({
     ? `${latest.content}${attachmentNote}`
     : attachmentNote.trim();
   const memory = { customerContext: customerContext.text, conversationSummary };
-  const runtimeAgent = toRuntimeAgent(agent, extraSystemPrompt);
+  const runtimeAgent = toRuntimeAgent(agent, [extraSystemPrompt, actionHonestyPrompt(toolset.tools.map((tool) => tool.key))].filter(Boolean).join("\n\n"));
 
   // Calls: short spoken answers, and less of the provider's per-minute budget reserved.
   if (channel === "VOICE") {
@@ -280,4 +280,25 @@ export async function generateSessionReply({
   ]);
 
   return { message, response, usedMemory: Boolean(customerContext.text), firstTokenMs };
+}
+
+/**
+ * Added to every reply's system prompt: the AI must not say it booked, ordered or changed
+ * anything that no action did. Without the booking action it also says so plainly, so a
+ * customer is never told "your appointment is booked" when nothing was saved.
+ */
+export function actionHonestyPrompt(toolKeys: string[]) {
+  const rules = [
+    "Only say that something was booked, scheduled, confirmed, ordered, cancelled or refunded when an action you called actually did it. Earlier messages in this chat are not proof that it happened.",
+  ];
+
+  if (!toolKeys.includes("book_appointment")) {
+    rules.push(
+      "You cannot book appointments in this chat. If the customer wants one, note the day and time they prefer and tell them the team will confirm it" +
+        (toolKeys.includes("create_ticket") ? " (open a ticket for it)" : "") +
+        "; never say it is booked. Their real appointments, if any, are listed under \"Upcoming appointments\" in the customer memory.",
+    );
+  }
+
+  return rules.join(" ");
 }

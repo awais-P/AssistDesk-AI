@@ -18,6 +18,14 @@ Entry template:
 
 ---
 
+## 2026-12-09 — Knowledge search tool finds shared sources
+**Module:** M10 – knowledge base, M2 – agentic tools   **Author:** Muhammad Awais
+**Files:** src/lib/tools/builtin-tools.ts, tests/unit/kb-tool-shared-sources.test.ts (new, UT-97)
+
+**Fixed:** the `search_knowledge_base` action (used by agents with Actions on, when the passages they were given do not cover the question) only searched sources whose main agent was that agent. Sources shared with several agents through links were missed. It now uses the same rule as normal replies (`agentKnowledgeSourceWhere`: own or linked, same workspace, not deleted). Normal replies were not affected.
+
+---
+
 ## 2026-12-09 — WhatsApp asks for email, booking slots, OTP skip remembered, workspace rename, menu trim
 **Module:** M1 / M2 / M5 / M10   **Author:** Muhammad Awais
 **Files:** src/lib/integrations/channel-inbound.ts, src/lib/tools/builtin-tools.ts, src/lib/widget-session.ts, app/api/settings/workspace-name/route.ts (new), app/dashboard/profile/page.tsx, src/components/dashboard/profile-form.tsx, src/components/dashboard/dashboard-config.ts, src/components/dashboard/dashboard-sidebar.tsx, tests/unit/whatsapp-email-and-otp-skip.test.ts (new, UT-96), tests/unit/otp-delivery.test.ts

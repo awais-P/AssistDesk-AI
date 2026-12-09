@@ -55,8 +55,9 @@ async function recordContactEvent(
 }
 
 /**
- * Merges `sourceId` into `targetId`: sessions, tickets and events move over, missing
- * identifiers are copied, memories are combined, the source contact is deleted.
+ * Merges `sourceId` into `targetId`: sessions, tickets, events, appointments, leads and
+ * escalations move over, missing identifiers are copied, memories are combined, the
+ * source contact is deleted.
  */
 export async function mergeContacts(workspaceId: string, targetId: string, sourceId: string) {
   if (targetId === sourceId) {
@@ -76,6 +77,11 @@ export async function mergeContacts(workspaceId: string, targetId: string, sourc
     await tx.chatSession.updateMany({ where: { contactId: source.id }, data: { contactId: target.id } });
     await tx.ticket.updateMany({ where: { contactId: source.id }, data: { contactId: target.id } });
     await tx.sessionEvent.updateMany({ where: { contactId: source.id }, data: { contactId: target.id } });
+    // Everything else that belongs to the customer moves too; deleting the source would
+    // otherwise unlink it (SetNull) and the AI would no longer find it in their memory.
+    await tx.appointment.updateMany({ where: { contactId: source.id }, data: { contactId: target.id } });
+    await tx.lead.updateMany({ where: { contactId: source.id }, data: { contactId: target.id } });
+    await tx.escalation.updateMany({ where: { contactId: source.id }, data: { contactId: target.id } });
     await tx.contact.delete({ where: { id: source.id } });
 
     const memory = [target.memory, source.memory].filter(Boolean).join("\n");

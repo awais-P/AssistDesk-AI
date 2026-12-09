@@ -64,7 +64,10 @@ type PlatformEmail = {
   headers?: Record<string, string>;
 };
 
-function platformFromAddress() {
+/** Headers on every email AssistDesk sends, so it recognises them if they come back in. */
+export const ASSISTDESK_ALERT_HEADER = "X-AssistDesk-Alert";
+
+export function platformFromAddress() {
   return process.env.ASSISTDESK_SMTP_FROM?.trim() || `notifications@${getEmailDomain()}`;
 }
 
@@ -168,7 +171,13 @@ export async function sendTeamEmail({
   }
 
   try {
-    const sent = await sendPlatformEmail({ to: recipients, subject: subject.slice(0, 200), text });
+    const sent = await sendPlatformEmail({
+      to: recipients,
+      subject: subject.slice(0, 200),
+      text,
+      // Automatic team alerts: mail clients and AssistDesk's own inbox must not answer them.
+      headers: { "Auto-Submitted": "auto-generated", [ASSISTDESK_ALERT_HEADER]: "1" },
+    });
     return sent ? { status: "SENT", error: null } : { status: "NOT_CONFIGURED", error: NOT_CONFIGURED_ERROR };
   } catch (error) {
     return { status: "FAILED", error: error instanceof Error ? error.message.slice(0, 300) : "Send failed." };

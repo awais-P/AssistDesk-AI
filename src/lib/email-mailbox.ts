@@ -1,7 +1,7 @@
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import type { Prisma } from "@/app/generated/prisma/client";
-import { ingestIncomingEmail, runEmailAutomation } from "./email-ingestion";
+import { emailFloodReason, ingestIncomingEmail, ownSenderAddresses, runEmailAutomation } from "./email-ingestion";
 import { type MailboxSettings, MAILBOX_PROVIDERS, mailboxSettings } from "./email-mailbox-settings";
 import { readIntegrationConfig } from "./integrations/config";
 import { createNotification } from "./notifications";
@@ -36,15 +36,39 @@ type MailboxIntegration = {
   config: Prisma.JsonValue;
 };
 
+/**
+ * True when `fromEmail` is one of AssistDesk's own sending addresses. Brevo rewrites an
+ * unverified sender such as name@gmail.com to name@<account>.brevosend.com, so that form
+ * counts too; without this, AssistDesk's own alerts and replies came back into the support
+ * mailbox as new tickets, which sent more alerts (an email loop).
+ */
+export function isOwnSenderAddress(fromEmail: string, ownAddresses: string[]) {
+  const from = fromEmail.trim().toLowerCase();
+  const [fromLocal, fromDomain = ""] = from.split("@");
+  const own = ownAddresses.map((address) => address.trim().toLowerCase()).filter((address) => address.includes("@"));
+
+  if (own.includes(from)) {
+    return true;
+  }
+
+  return (
+    (fromDomain === "brevosend.com" || fromDomain.endsWith(".brevosend.com")) &&
+    own.some((address) => address.split("@")[0] === fromLocal)
+  );
+}
+
 /** Why an email is automatic and must not create a ticket, or null for a person's email. */
 export function automatedEmailReason({
   fromEmail,
   mailbox,
   headers,
+  ownAddresses = [],
 }: {
   fromEmail: string;
   mailbox: string;
   headers: Map<string, unknown>;
+  /** AssistDesk's own sending addresses (the platform sender, the inbox's sender). */
+  ownAddresses?: string[];
 }) {
   const header = (name: string) => {
     const value = headers.get(name);
@@ -57,6 +81,10 @@ export function automatedEmailReason({
 
   if (fromEmail === mailbox) {
     return "sent by the support mailbox itself";
+  }
+
+  if (headers.has("x-assistdesk-ticket") || headers.has("x-assistdesk-alert") || isOwnSenderAddress(fromEmail, [mailbox, ...ownAddresses])) {
+    return "sent by AssistDesk itself";
   }
 
   if (/^(mailer-daemon|postmaster|no-?reply|do-?not-?reply|bounces?)([+.-]|@)/.test(fromEmail)) {
@@ -229,7 +257,9 @@ export async function checkMailbox(integration: MailboxIntegration) {
       const mail = await simpleParser(source);
       const sender = mail.from?.value[0];
       const fromEmail = sender?.address?.trim().toLowerCase() ?? "";
-      const skip = automatedEmailReason({ fromEmail, mailbox: settings.user, headers: mail.headers });
+      const skip =
+        automatedEmailReason({ fromEmail, mailbox: settings.user, headers: mail.headers, ownAddresses: ownSenderAddresses(integration) }) ??
+        (await emailFloodReason(integration.workspaceId, fromEmail));
 
       if (skip) {
         console.info(`[email] ${integration.name}: skipped email ${uid} (${skip}).`);
